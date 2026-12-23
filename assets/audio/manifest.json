@@ -1,0 +1,212 @@
+{
+ "bark": {
+  "assault": [
+   "assault_0a",
+   "assault_0b",
+   "assault_1a",
+   "assault_1b"
+  ],
+  "body": [
+   "body_0a",
+   "body_0b"
+  ],
+  "clear": [
+   "clear_0a",
+   "clear_0b"
+  ],
+  "contact": [
+   "contact_0a",
+   "contact_0b",
+   "contact_1a",
+   "contact_1b"
+  ],
+  "down": [
+   "down_0a",
+   "down_0b",
+   "down_1a",
+   "down_1b"
+  ],
+  "drop": [
+   "drop_0",
+   "drop_1"
+  ],
+  "f_attack": [
+   "f_attack_0",
+   "f_attack_1"
+  ],
+  "f_move": [
+   "f_move_0",
+   "f_move_1",
+   "f_move_2"
+  ],
+  "flankL": [
+   "flankL_0a",
+   "flankL_0b"
+  ],
+  "flankR": [
+   "flankR_0a",
+   "flankR_0b"
+  ],
+  "lost": [
+   "lost_0a",
+   "lost_0b",
+   "lost_1a",
+   "lost_1b"
+  ],
+  "m_attack": [
+   "m_attack_0",
+   "m_attack_1"
+  ],
+  "m_move": [
+   "m_move_0",
+   "m_move_1",
+   "m_move_2"
+  ],
+  "nade": [
+   "nade_0a",
+   "nade_0b"
+  ],
+  "noise": [
+   "noise_0a",
+   "noise_0b"
+  ],
+  "overwatch": [
+   "overwatch_0a",
+   "overwatch_0b"
+  ],
+  "pa": [
+   "pa_0",
+   "pa_1",
+   "pa_2",
+   "pa_3"
+  ],
+  "pa_alarm": [
+   "pa_alarm_0",
+   "pa_alarm_1"
+  ],
+  "police": [
+   "police_0",
+   "police_1"
+  ],
+  "radio": [
+   "radio_0a",
+   "radio_0b"
+  ],
+  "suppress": [
+   "suppress_0a",
+   "suppress_0b",
+   "suppress_1a",
+   "suppress_1b"
+  ]
+ },
+ "live": [
+  "Madre",
+  "Rapporto"
+ ],
+ "music": {
+  "calm": [
+   "music/calm1.m4a",
+   "music/calm2.m4a"
+  ],
+  "combat": [
+   "music/combat1.m4a",
+   "music/combat2.m4a"
+  ],
+  "menu": [
+   "music/menu.m4a"
+  ]
+ },
+ "voice": {
+  "119x67r": 1,
+  "11arosr": 1,
+  "11kfwfw": 1,
+  "120da0z": 1,
+  "13h0w5z": 1,
+  "154t3ol": 1,
+  "15lbw96": 1,
+  "15psamf": 1,
+  "180l5z6": 1,
+  "19eh3ul": 1,
+  "19ocuk1": 1,
+  "1a7ih54": 1,
+  "1apkw8o": 1,
+  "1b3qqc7": 1,
+  "1cl8yt8": 1,
+  "1dknb4j": 1,
+  "1e68dk5": 1,
+  "1eq9us4": 1,
+  "1ex4y11": 1,
+  "1frvqr6": 1,
+  "1fva2hm": 1,
+  "1g01oer": 1,
+  "1jpl6xl": 1,
+  "1jwdpmb": 1,
+  "1ks3rz3": 1,
+  "1l530rp": 1,
+  "1lsq4yj": 1,
+  "1n0l971": 1,
+  "1nj2h5w": 1,
+  "1nj5amd": 1,
+  "1nqrgg9": 1,
+  "1p4refo": 1,
+  "1pvl76l": 1,
+  "1q30j22": 1,
+  "1rd6nas": 1,
+  "1rilm00": 1,
+  "1rjwxmy": 1,
+  "1td68xk": 1,
+  "1u40g0": 1,
+  "1u4ex0a": 1,
+  "1uscu06": 1,
+  "1vf1lzm": 1,
+  "1w1abez": 1,
+  "1wr9vi4": 1,
+  "1x46e6y": 1,
+  "1yiqvog": 1,
+  "1you43i": 1,
+  "1yz0ob1": 1,
+  "33zsyr": 1,
+  "4bhfrb": 1,
+  "5djzlr": 1,
+  "5rv77x": 1,
+  "6ye6s0": 1,
+  "82bpcr": 1,
+  "8jolmm": 1,
+  "8uuf07": 1,
+  "9qb1b5": 1,
+  "a484yj": 1,
+  "ak7tla": 1,
+  "bj1m8l": 1,
+  "bn68vw": 1,
+  "bnsat5": 1,
+  "byrqyw": 1,
+  "c36myh": 1,
+  "ca2o7g": 1,
+  "cgc3k2": 1,
+  "cw9zo1": 1,
+  "d226b2": 1,
+  "d6j7uk": 1,
+  "er8v8u": 1,
+  "eriywm": 1,
+  "j2h4t5": 1,
+  "j5ln6k": 1,
+  "jt5uq5": 1,
+  "kqks9h": 1,
+  "l1za9o": 1,
+  "mqx94w": 1,
+  "p69gir": 1,
+  "q80ys3": 1,
+  "r9q5xk": 1,
+  "rhe6et": 1,
+  "rrvs0t": 1,
+  "uqjbb4": 1,
+  "uy4dzj": 1,
+  "v6q5ul": 1,
+  "vhrrf1": 1,
+  "w68yij": 1,
+  "wg84cv": 1,
+  "xpn4sq": 1,
+  "y9u4f2": 1,
+  "ysna33": 1
+ }
+}
