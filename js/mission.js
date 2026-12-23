@@ -1,5 +1,6 @@
-import { generateCity } from './gen.js';
-import { setPath } from './ai.js';
+import { generateCity, applyStamps } from './gen.js';
+import { setPath, alertTo, ensureAI } from './ai.js';
+import { OBJ, CONSTRAINTS } from './objectives.js';
 import { damage, killUnit, giveWeapon } from './combat.js';
 import { play, setAmbient } from './audio.js';
 
@@ -44,9 +45,11 @@ export async function loadMissionScript(def) {
 
 export function buildMap(def) {
   const m = def.map || {};
-  if (m.ascii) return { ascii: m.ascii, anchors: m.anchors || {} };
+  if (m.ascii) return { ascii: m.ascii, anchors: m.anchors || {}, zones: {}, decor: 0 };
   const g = generateCity({ w: 56, h: 56, seed: def.seed ?? 1, ...(m.generate || {}) });
-  return { ascii: g.ascii, anchors: { ...g.anchors, ...(m.anchors || {}) } };
+  const anchors = { ...g.anchors, ...(m.anchors || {}) };
+  const st = m.stamps?.length ? applyStamps(g.ascii, anchors, m.stamps) : { ascii: g.ascii, zones: {} };
+  return { ascii: st.ascii, anchors, zones: st.zones, decor: m.decor ?? 1 };
 }
 
 // ---------------------------------------------------------------
@@ -63,6 +66,7 @@ export class MissionState {
     this.customDone = new Set();
     this.timers = []; // scheduled da ctx.after/ctx.every/dialog
     this.triggers = []; // zone narrative di ctx.trigger
+    this.flags = {};
     this.ctx = this.makeCtx();
     this.sequential = !!def.sequential;
   }
@@ -73,7 +77,7 @@ export class MissionState {
     return o;
   }
 
-  init() { this.script?.init?.(this.ctx); for (const o of this.objectives) if (o.def.type === 'retrieve') { /* nulla */ } }
+  init() { this.act(this.def.intro); this.script?.init?.(this.ctx); }
 
   makeCtx() {
     const g = this.game;
@@ -89,6 +93,14 @@ export class MissionState {
       units: (f) => g.units.filter((u) => u.alive && (!f || f(u))),
       agents: () => g.agents.filter((a) => a.alive),
       complete: (id) => self.customDone.add(id),
+      objective: (id) => self.objectives.find((o) => o.def.id === id),
+      act: (a) => self.act(a),
+      openZone: (id) => g.openZone(id),
+      comm: (who, text, kind) => g.comm(who, text, kind),
+      /** Bivio narrativo: mette in pausa e chiede. options: [{ label, desc, fn, act }] */
+      choice: (c) => self.choice(c),
+      /** Memoria della campagna: flag('nome') legge, flag('nome', valore) scrive (a missione vinta). */
+      flag: (k, v) => { if (v === undefined) return self.flags[k] ?? g.profile.flags?.[k]; self.flags[k] = v; },
       fail: (reason) => g.finish('lose', reason || 'Missione fallita'),
       win: (reason) => g.finish('win', reason),
       addObjective: (d) => { self.objectives.push(self.makeObj(d, self.objectives.length)); g.toast('Nuovo obiettivo: ' + (d.text || d.type), 'info'); },
@@ -104,11 +116,15 @@ export class MissionState {
         if (!p) { console.warn('trigger: posizione non risolta', at); return; }
         self.triggers.push({ x: p.x, y: p.y, r: r || 2.5, fn });
       },
-      dialog: (lines, gap = 2.4) => {
-        lines.forEach((ln, i) => {
+      dialog: (lines) => {
+        // le battute si accodano: durata proporzionale al testo
+        let at = Math.max(g.t + 0.1, self.talkT || 0);
+        lines.forEach((ln) => {
           const [speaker, text, kind] = Array.isArray(ln) ? ln : [null, ln, 'info'];
-          self.timers.push({ at: g.t + 0.1 + i * gap, fn: () => g.toast(speaker ? String(speaker).toUpperCase() + ': ' + text : text, kind || 'info') });
+          self.timers.push({ at, fn: () => (speaker ? g.comm(speaker, text, kind) : g.toast(text, kind || 'info')) });
+          at += 1.6 + text.length * 0.052;
         });
+        self.talkT = at;
       },
       faction: (u, f) => {
         if (!u || !u.alive) return;
@@ -143,6 +159,48 @@ export class MissionState {
       focus: (x, y) => { if (g._renderer) g._renderer.centerOn(x, y, true); },
       state: (self.state = {}),
     };
+  }
+
+  /** Azioni dichiarative usabili nel JSON: intro, onStart, onDone, onPoint, ondate. */
+  act(a) {
+    if (!a) return;
+    const g = this.game, c = this.ctx;
+    if (a.if) { const [k, v] = Object.entries(a.if)[0]; if ((c.flag(k) ?? false) !== v) return; }
+    if (a.dialog) c.dialog(a.dialog);
+    if (a.message) g.toast(a.message, a.kind || 'info');
+    if (a.weather) c.weather(a.weather);
+    if (a.lockdown !== undefined) c.lockdown(a.lockdown);
+    if (a.heat) c.heat(a.heat);
+    if (a.opens) for (const z of [].concat(a.opens)) g.openZone(z);
+    if (a.flag) for (const k in a.flag) c.flag(k, a.flag[k]);
+    if (a.wave) this.wave(a.wave, a.wave.to ? g.resolvePos(a.wave.to) : null);
+    if (a.focus) { const p = g.resolvePos(a.focus); if (p) c.focus(p.x, p.y); }
+    if (a.alarm) this.alarmAt(g.nearestAgent(g.start.x, g.start.y) || g.start);
+    if (a.objective) c.addObjective(a.objective);
+    if (a.after) this.timers.push({ at: g.t + (a.after.t || 5), fn: () => this.act(a.after) });
+  }
+
+  /** Ondata: le unita' create convergono sul punto (o sulla squadra). */
+  wave(w, pos) {
+    const g = this.game;
+    if (w.message) g.toast(w.message, 'bad');
+    for (const e of w.entities || []) for (const u of g.spawnEntity({ ...e, minDist: 0 })) {
+      if (u.kind === 'vehicle' || u.faction === 0 || u.faction === 3) continue;
+      const p = pos || g.nearestAgent(u.x, u.y);
+      if (p) alertTo(g, u, p.x + (Math.random() - 0.5) * 4, p.y + (Math.random() - 0.5) * 4, 60);
+    }
+  }
+
+  alarmAt(p) {
+    const g = this.game;
+    g.alarm = true;
+    play('alarm');
+    for (const u of g.units) if (u.alive && u.faction === 1 && !u.scripted && Math.hypot(u.x - p.x, u.y - p.y) < 32 && !u.tags.includes('fermo')) { ensureAI(u); alertTo(g, u, p.x, p.y, 25); }
+  }
+
+  choice(c) {
+    const g = this.game, done = (i) => { const o = c.options[i]; o.fn?.(this.ctx); this.act(o.act); };
+    if (g.onChoice) g.onChoice(c, done); else done(0);
   }
 
   targets(d) {
@@ -187,6 +245,7 @@ export class MissionState {
       if (g.over) return;
     }
 
+    this.unlock();
     // sconfitta: agenti morti
     const alive = g.aliveAgents();
     if (!alive.length) { g.finish('lose', 'Tutti gli agenti sono stati eliminati'); return; }
@@ -200,10 +259,14 @@ export class MissionState {
         if (activeIdx === -1) activeIdx = o.idx;
         else { o.active = false; continue; }
       }
+      if (o.waiting) { o.active = false; continue; }
+      if (!o.started) { o.started = true; OBJ[o.def.type]?.start?.(o, this); this.act(o.def.onStart); if (o.def.requires) g.toast('Nuovo obiettivo: ' + (o.def.text || o.def.type), 'info'); }
       o.active = true;
-      this.evaluate(o);
+      this.evaluate(o, dt);
       if (g.over) return;
+      if (o.failed) { this.act(o.def.onFail); continue; }
       if (o.done) {
+        this.act(o.def.onDone);
         g.toast('Obiettivo completato: ' + (o.def.text || o.def.type), 'good');
         play('complete');
         this.script?.onObjective?.(this.ctx, o);
@@ -216,7 +279,16 @@ export class MissionState {
     } else if (!req.length && this.script?.won?.(this.ctx)) g.finish('win', 'Completata');
   }
 
-  evaluate(o) {
+  /** Obiettivi con `requires`: restano nascosti finche' i prerequisiti non sono compiuti. */
+  unlock() {
+    for (const o of this.objectives) {
+      const rq = o.def.requires;
+      o.waiting = !!rq && !o.started && !rq.every((id) => { const q = this.objectives.find((k) => k.def.id === id); return !q || q.done || (q.def.optional && q.failed); });
+    }
+  }
+
+  evaluate(o, dt = 0.2) {
+    if (OBJ[o.def.type]) return OBJ[o.def.type].tick(o, this, dt);
     const g = this.game, d = o.def;
     const alive = g.aliveAgents();
     switch (d.type) {
@@ -266,7 +338,7 @@ export class MissionState {
         }
         // l'estrazione (reach semplice) scatta solo dopo gli altri obiettivi obbligatori
         // (salvo "early": true; i `reach` con via si auto-ordinano e non si bloccano a vicenda)
-        if (!d.via && !d.early && this.objectives.some((q) => q !== o && !q.def.optional && !q.done && !(q.def.type === 'reach' && !q.def.via))) { o.progress = ''; break; }
+        if (!d.via && !d.early && this.objectives.some((q) => q !== o && !q.def.optional && !q.done && !CONSTRAINTS.has(q.def.type) && !(q.def.type === 'reach' && !q.def.via))) { o.progress = ''; break; }
         const r = d.radius || 3;
         const inside = alive.filter((a) => Math.hypot(a.x - o.pos.x, a.y - o.pos.y) <= r);
         const ok = d.all === false ? inside.length > 0 : inside.length === alive.length && alive.length > 0;
@@ -312,7 +384,7 @@ export class MissionState {
         break;
       }
       case 'survive': {
-        const left = Math.max(0, d.seconds - g.t);
+        const left = Math.max(0, d.seconds - (g.t - (o.t0 ??= d.requires ? g.t : 0)));
         o.progress = Math.ceil(left) + 's';
         if (left <= 0) o.done = true;
         break;
@@ -328,11 +400,13 @@ export class MissionState {
     const g = this.game;
     const m = [];
     for (const o of this.objectives) {
-      if (o.done || o.failed || o.active === false) continue;
+      if (o.done || o.failed || !o.active) continue;
       const d = o.def;
+      if (OBJ[d.type]) { m.push(...(OBJ[d.type].markers?.(o, this) || [])); continue; }
       if (d.type === 'kill' || d.type === 'persuade' || d.type === 'destroy') for (const t of this.targets(d)) if (t.alive) m.push({ x: t.x, y: t.y, kind: 'target', obj: o });
       if (d.type === 'escort') { const t = g.byId.get(d.target); if (t?.alive && !t.persuaded) m.push({ x: t.x, y: t.y, kind: 'target', obj: o }); if (o.pos && t?.persuaded) m.push({ x: o.pos.x, y: o.pos.y, kind: 'zone', r: d.radius || 3, obj: o }); }
-      if (d.type === 'reach' && o.pos) m.push({ x: o.pos.x, y: o.pos.y, kind: 'zone', r: d.radius || 3, obj: o });
+      // con le tappe si segna solo la prossima, la meta compare alla fine
+      if (d.type === 'reach' && o.pos && !(d.via && (o._viaI || 0) < (o.vias?.length ?? 1))) m.push({ x: o.pos.x, y: o.pos.y, kind: 'zone', r: d.radius || 3, obj: o });
       if (d.type === 'reach' && d.via) {
         o.vias ||= d.via.map((v) => g.resolvePos(v, { snap: false })).filter(Boolean);
         const vp = o.vias[o._viaI || 0];

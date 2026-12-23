@@ -1,0 +1,98 @@
+{
+  "name": "Ora Zero",
+  "order": 14,
+  "requires": ["11-assedio", "13-oro-freddo"],
+  "region": {"name": "Neo Ginevra", "lat": 46.2, "lon": 6.1},
+  "image": "m14",
+  "difficulty": 5,
+  "reward": 150000,
+  "parTime": 720,
+  "script": "mission.js",
+  "seed": 814,
+  "traffic": 8,
+  "crowd": 50,
+  "weather": "rain",
+  "theme": "citta",
+  "ambient": "rgb(58,66,92)",
+  "briefing": "Tutto porta qui. Sotto Neo Ginevra c'è il nucleo di MADRE, e ogni chip del pianeta gli obbedisce.\nSpegnete le due sottostazioni per aprire i cancelli, violate i tre pilastri del nucleo e restate vivi abbastanza a lungo da parlarle.\nVoss vuole il controllo. Il Centralino vuole il silenzio. Quando sarete davanti a lei, nessuno di noi potrà decidere per voi.",
+  "map": {
+    "generate": {"seed": 814, "w": 66, "h": 66, "layout": "radiale", "water": "none", "heightBias": 1.3},
+    "stamps": [
+      {
+        "id": "nucleo",
+        "near": "center",
+        "legend": {"A": "pilastro1", "B": "pilastro2", "C": "pilastro3", "M": "madre", "D": "soglia"},
+        "rows": [
+          "FFFFFFFGGGFFFFFF",
+          "F..............F",
+          "F.b..b....b..b.F",
+          "F..............F",
+          "F..222.A..222..F",
+          "F..2........2..F",
+          "G..2.B.M..C.2..G",
+          "F..2........2..F",
+          "F..222.D..222..F",
+          "F..............F",
+          "F.b..b....b..b.F",
+          "F..............F",
+          "FFFFFFFGGGFFFFFF"
+        ]
+      }
+    ]
+  },
+  "start": {"anchor": "spawn"},
+  "entities": [
+    {"kind": "guard", "at": {"anchor": "nw"}, "count": 3, "spread": 3, "weapons": ["uzi"], "ai": 2, "group": "sottostazioni"},
+    {"kind": "guard", "at": {"anchor": "se"}, "count": 3, "spread": 3, "weapons": ["uzi"], "ai": 2, "group": "sottostazioni"},
+    {"kind": "sniper", "at": {"anchor": "se", "dx": -2}, "group": "sottostazioni"},
+    {"kind": "guard", "at": {"anchor": "soglia", "dy": 2}, "count": 4, "spread": 4, "weapons": ["uzi"], "ai": 3, "group": "nucleo"},
+    {"kind": "heavy", "at": {"anchor": "pilastro1", "dx": 2}, "group": "nucleo"},
+    {"kind": "mech", "at": {"anchor": "madre", "dx": 1, "dy": 1}, "id": "custode", "name": "Custode", "group": "nucleo", "tags": ["fermo"]},
+    {"kind": "police", "count": 4, "zone": "pave"}
+  ],
+  "pickups": [
+    {"item": "medikit", "at": {"anchor": "nw"}},
+    {"item": "medikit", "at": {"anchor": "se"}},
+    {"item": "medikit", "at": {"anchor": "soglia"}},
+    {"item": "grenade", "at": {"anchor": "plaza"}},
+    {"item": "gauss", "at": {"anchor": "ne"}}
+  ],
+  "objectives": [
+    {
+      "id": "buio",
+      "type": "plant",
+      "points": [{"anchor": "nw"}, {"anchor": "se"}],
+      "seconds": 5,
+      "fuse": 8,
+      "booms": 3,
+      "prop": "reactor",
+      "text": "Fai saltare le due sottostazioni"
+    },
+    {
+      "id": "pilastri",
+      "type": "hack",
+      "requires": ["buio"],
+      "points": [{"anchor": "pilastro1"}, {"anchor": "pilastro2"}, {"anchor": "pilastro3"}],
+      "seconds": 15,
+      "noisy": true,
+      "text": "Viola i tre pilastri del nucleo",
+      "waves": [
+        {
+          "at": 0.3,
+          "message": "La guardia del nucleo si sveglia",
+          "entities": [{"kind": "enemy", "at": {"anchor": "nucleo"}, "count": 3, "spread": 4, "weapons": ["uzi", "medikit"]}]
+        },
+        {
+          "at": 0.75,
+          "message": "Corazzati dal cancello nord",
+          "entities": [
+            {"kind": "heavy", "at": {"anchor": "nucleo", "dy": -15}, "count": 2, "spread": 3},
+            {"kind": "guard", "at": {"anchor": "nucleo"}, "count": 3, "spread": 4, "weapons": ["uzi"], "ai": 3}
+          ]
+        }
+      ]
+    },
+    {"id": "verdetto", "type": "custom", "requires": ["pilastri"], "text": "Raggiungi MADRE"},
+    {"type": "intact", "optional": true, "bonus": 25000, "text": "Nessun agente perduto"}
+  ]
+}

@@ -1,16 +1,21 @@
 import { WEAPONS, OFFENSIVE } from './data.js';
 import { findPath } from './path.js';
-import { fire, useMedikit } from './combat.js';
+import { fire, useMedikit, throwGrenade } from './combat.js';
+import { call, covered } from './squad.js';
 import { angDiff, clamp, rand, TAU } from './util.js';
 
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // ---------- Movimento ----------
 export function setPath(game, u, x, y, o) {
+  // guardie e agenti con tessera aprono i cancelli: per loro sono percorribili
+  game.map.passGates = u.faction === 1 || u.faction === 2 || u.scripted || (u.faction === 0 && game.gatePass);
   const p = findPath(game.map, u.x, u.y, x, y, o);
+  game.map.passGates = false;
   u.path = p;
   u.pi = 0;
   u.goal = { x, y };
+  u.goalO = o;
   u.stuck = 0;
   return !!p;
 }
@@ -39,7 +44,7 @@ export function moveAlong(game, u, dt, mul = 1) {
   u.stuck = moved < step * 0.3 ? u.stuck + dt : 0;
   if (u.stuck > 0.5) {
     u.stuck = 0;
-    if (u.goal && (u.repaths = (u.repaths || 0) + 1) < 4) setPath(game, u, u.goal.x, u.goal.y);
+    if (u.goal && (u.repaths = (u.repaths || 0) + 1) < 4) setPath(game, u, u.goal.x, u.goal.y, u.goalO);
     else { u.path = null; u.repaths = 0; }
   }
   if (u.aimT === undefined || u.aimT <= 0) turnTo(u, Math.atan2(dy, dx), dt, 14);
@@ -67,6 +72,7 @@ export function ensureAI(u) {
   ai.lookT ??= rand(1, 4);
   ai.sus ??= 0; ai.burst ??= 0; ai.pause ??= 0; ai.noCover ??= 0; ai.retreatCD ??= 0;
   ai.target ??= null;
+  ai.nades ??= u.grenades ?? 0;
   return ai;
 }
 
@@ -220,6 +226,20 @@ export function updateAgent(game, u, dt) {
         busy = true;
         break;
       }
+      case 'throw': {
+        const w = u.weapons.find((q) => q.id === 'grenade' && q.ammo > 0);
+        if (!w) { next(u); break; }
+        if (Math.hypot(o.x - u.x, o.y - u.y) <= WEAPONS.grenade.range && game.map.los(u.x, u.y, o.x, o.y)) {
+          u.path = null; u.moving = false;
+          faceTarget(u, o.x, o.y, dt);
+          if (aimedAt(u, o.x, o.y)) { w.ammo--; throwGrenade(game, u, o.x, o.y); next(u); }
+        } else {
+          if (!u.path && !setPath(game, u, o.x, o.y)) { next(u); break; }
+          moveAlong(game, u, dt);
+        }
+        busy = true;
+        break;
+      }
       case 'hold': {
         u.moving = false;
         autoFire(game, u, dt, false);
@@ -243,6 +263,13 @@ export function updateAgent(game, u, dt) {
     autoFire(game, u, dt, false);
     // consapevolezza: si gira verso chi lo ha colpito
     if (!u.autoT?.alive && u.lastAttacker?.alive && game.t - u.lastHurtT < 2.5) turnTo(u, Math.atan2(u.lastAttacker.y - u.y, u.lastAttacker.x - u.x), dt, 8);
+  }
+  u.covT = (u.covT || 0) - dt;
+  if (u.covT <= 0) { // riparo basso a ridosso: ci si accuccia da fermi durante gli scontri
+    u.covT = 0.3;
+    const x = Math.floor(u.x), y = Math.floor(u.y);
+    u.inCover = !u.moving && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => { const k = game.map.k(x + a, y + b); return k === 10 || k === 8; });
+    u.crouch = u.inCover && game.hot > 0;
   }
   // passi synced col passo (sfx 'step' era definito ma mai usato)
   if (u.moving && !u.vehicle) {
@@ -344,13 +371,14 @@ function avoidHazards(game, u, dt) {
     if (b.owner?.faction === u.faction && b.t > 1.2) continue;
     if (Math.hypot(b.x - u.x, b.y - u.y) < b.radius + 1) { fleeFrom(game, u, b.x, b.y, b.radius + 3); return; }
   }
+  for (const b of game.grenades) if (Math.hypot(b.x - u.x, b.y - u.y) < b.radius + 0.6) { fleeFrom(game, u, b.x, b.y, 4); return; }
   for (const p of game.projectiles) {
     if (p.owner?.faction === u.faction) continue;
     if (Math.hypot(p.x - u.x, p.y - u.y) < p.radius + 2) { fleeFrom(game, u, p.x, p.y, 5); return; }
   }
 }
 
-function fleeFrom(game, u, x, y, d) {
+export function fleeFrom(game, u, x, y, d) {
   const a = Math.atan2(u.y - y, u.x - x);
   for (let i = 0; i < 8; i++) {
     const aa = a + rand(-0.9, 0.9) * (1 + i * 0.15);
@@ -360,46 +388,12 @@ function fleeFrom(game, u, x, y, d) {
   return false;
 }
 
-// ---------- Civili ----------
-function civilianAI(game, u, dt) {
-  const ai = u.ai || (u.ai = { state: 'idle', t: rand(0.5, 5) });
-  ai.t -= dt;
-  u.panic = Math.max(0, u.panic - dt);
-  if (u.burn > 0) u.panic = Math.max(u.panic, 2);
-  if (u.panic > 0) {
-    if (ai.state !== 'flee' || !u.path) {
-      ai.state = 'flee';
-      const sx = ai.fx ?? u.x, sy = ai.fy ?? u.y;
-      if (!fleeFrom(game, u, sx, sy, 10 + Math.random() * 6)) fleeFrom(game, u, u.x + rand(-1, 1), u.y + rand(-1, 1), 8);
-    }
-    if (!moveAlong(game, u, dt, 1)) {
-      // rannicchiato: in panico ma senza via di fuga
-      u.moving = false;
-      u.cower = true;
-    } else u.cower = false;
-    return;
-  }
-  u.cower = false;
-  if (ai.state === 'flee') { ai.state = 'idle'; ai.t = rand(2, 5); u.path = null; }
-  if (ai.state === 'idle') {
-    u.moving = false;
-    if (ai.t <= 0) {
-      const r = 6 + Math.random() * 10;
-      const a = Math.random() * TAU;
-      const tx = Math.floor(u.x + Math.cos(a) * r), ty = Math.floor(u.y + Math.sin(a) * r);
-      if (game.map.walk(tx, ty) && game.map.k(tx, ty) !== 1 && (!game.map.reach || game.map.reach[ty * game.map.w + tx]) && setPath(game, u, tx + 0.5, ty + 0.5)) ai.state = 'walk';
-      else ai.t = rand(0.5, 2);
-    }
-  } else if (ai.state === 'walk') {
-    if (!moveAlong(game, u, dt, 0.9)) { ai.state = 'idle'; ai.t = rand(1.5, 6); }
-  }
-}
-
 // ---------- Dispatcher NPC ----------
 export function updateNPC(game, u, dt) {
   u.aimT = Math.max(0, (u.aimT || 0) - dt);
   if (u.shoveT > 0) { u.shoveT -= dt; return; } // spinto da un veicolo: lascia la carreggiata
-  if (u.faction === 3) return civilianAI(game, u, dt);
+  if (u.scripted) { if (!moveAlong(game, u, dt, u.scripted.mul ?? 1)) u.moving = false; return; } // mosso dalla missione
+  if (u.faction === 3) return game.life.citizen(u, dt);
   if (u.faction === 0 && u.persuaded) return allyAI(game, u, dt);
   hostileAI(game, u, dt);
 }
@@ -417,6 +411,11 @@ function hostileAI(game, u, dt) {
   // polizia senza allarme: pattuglia e intima di gettare le armi
   if (u.faction === 2 && game.heat <= 0) return policeCalm(game, u, ai, dt);
 
+  if (ai.radioT > 0) { // chiamata radio in corso: eliminarlo prima evita l'allarme generale
+    ai.radioT -= dt; u.radio = ai.radioT > 0;
+    if (ai.radioT <= 0) { game.radioCall(u, ai.seen || ai.invest || u); call(game, u, 'radio', 1.8, true); }
+  }
+  dodge(game, u, ai, dt);
   perceive(game, u, ai, dt);
 
   switch (ai.state) {
@@ -440,11 +439,17 @@ function hostileAI(game, u, dt) {
       else {
         u.moving = false;
         if (T?.alive) turnTo(u, Math.atan2(T.y - u.y, T.x - u.x), dt, 5);
-        // posizione compromessa: risponde al fuoco
-        if (T?.alive && ai.coverT > 0.4 && game.map.los(u.x, u.y, T.x, T.y)) ai.coverT = 0.25;
+        const seen = T?.alive && game.map.los(u.x, u.y, T.x, T.y), wi = u.attackIndex();
+        // dietro un riparo basso si spara accucciati; allo scoperto la posizione e' compromessa
+        if (seen && wi >= 0 && game.map.halfCover(u.x, u.y, T.x, T.y)) {
+          const w = WEAPONS[u.weapons[wi].id];
+          u.crouch = true; faceTarget(u, T.x, T.y, dt);
+          if (dist(u, T) < w.range && u.suppress < 0.75) npcShoot(game, u, ai, T, wi, w, dt);
+          ai.seen = { x: T.x, y: T.y, t: game.t }; game.remember(u.faction, T);
+        } else if (seen && ai.coverT > 0.4) ai.coverT = 0.25;
       }
       if (u.hp < u.maxHp * 0.6 && hasMedikit(u)) useMedikit(game, u);
-      if (ai.coverT <= 0) { ai.state = 'combat'; ai.noCover = rand(2.2, 4); u.path = null; ai.strafeT = 0; game.releaseCover(u); }
+      if (ai.coverT <= 0) { u.crouch = false; ai.state = 'combat'; ai.noCover = rand(2.2, 4); u.path = null; ai.strafeT = 0; game.releaseCover(u); }
       return;
     }
     case 'retreat': {
@@ -467,7 +472,11 @@ function perceive(game, u, ai, dt) {
   if (!t) {
     ai.sus = Math.max(0, ai.sus - iv * 0.3);
     if (ai.state === 'suspicious' && ai.sus <= 0.05) { ai.state = 'idle'; u.path = null; }
-    if (ai.state === 'idle') { const m = game.recall(u.faction, u); if (m) alertTo(game, u, m.x, m.y, 9); }
+    if (ai.state === 'idle') {
+      const m = game.alarm || u.faction === 2 ? game.recall(u.faction, u) : null;
+      if (m) alertTo(game, u, m.x, m.y, 9);
+      else findBody(game, u, ai, sight);
+    }
     return;
   }
   const d = dist(u, t);
@@ -475,9 +484,14 @@ function perceive(game, u, ai, dt) {
   if (calm) {
     // rilevamento graduale: distanza, arma in pugno, livello
     let rate = clamp(1.8 - d / sight, 0.3, 1.8) * (ai.level >= 3 ? 1.7 : ai.level === 2 ? 1.3 : 1);
+    // armi nascoste fuori dalle aree sorvegliate: passanti qualunque, a meno di restare addosso alla guardia
+    const passer = t.kind !== 'vehicle' && !drawn(t) && !game.alarm && t !== u.lastAttacker && !game.restricted(t.x, t.y);
+    if (passer && d > (ai.level >= 3 ? 4.5 : 2.4)) { ai.sus = Math.max(0, ai.sus - iv * 0.2); return; }
+    if (passer && ai.level < 3) { if (!(ai.shooT > game.t)) { ai.shooT = game.t + 9; u.say = { text: 'Circolate, su.', until: game.t + 1.8 }; } return; }
     if (t.kind !== 'vehicle' && !drawn(t)) rate *= 0.4; // un'auto col team a bordo e' gia' una minaccia armata
     if (t.moving || t.speed > 0.5) rate *= 1.15;
-    if (d < 2.6 || (t === u.lastAttacker && game.t - u.lastHurtT < 5) || game.alarm) rate = 99;
+    if (passer) rate = 0.28;
+    else if (d < 2.6 || (t === u.lastAttacker && game.t - u.lastHurtT < 5) || game.alarm) rate = 99;
     ai.sus += rate * iv * 1.5;
     if (ai.sus < 1) {
       if (ai.state !== 'suspicious' && ai.sus > 0.2) { ai.state = 'suspicious'; u.path = null; game.fx.text(u.x, u.y, '?', '#ffd24d', 0.8); }
@@ -486,7 +500,9 @@ function perceive(game, u, ai, dt) {
   }
   if (calm || ai.state === 'alert') {
     game.alertAllies(u, t);
-    if (ai.level >= 2) game.fx.text(u.x, u.y, '!', '#ff5a5a', 0.8);
+    ai.alertAt = game.t;
+    call(game, u, 'contact');
+    if (!game.alarm && !(ai.radioT > 0)) ai.radioT = 3.1 - ai.level * 0.5;
   }
   ai.target = t;
   ai.sus = 1;
@@ -497,6 +513,32 @@ function perceive(game, u, ai, dt) {
   }
   game.remember(u.faction, t);
   if (u.faction === 2) game.heatT = Math.max(game.heatT, 10); // la polizia ti vede: l'allarme non cala
+}
+
+/** Un compagno a terra: nessuno finge di niente. */
+function findBody(game, u, ai, sight) {
+  for (const c of game.units) {
+    if (c.alive || c.gone || c.origFaction !== u.faction || c.found) continue;
+    const d = dist(u, c);
+    if (d > sight * 0.85 || (d > 3 && Math.abs(angDiff(u.dir, Math.atan2(c.y - u.y, c.x - u.x))) > 1.1) || !game.map.los(u.x, u.y, c.x, c.y)) continue;
+    c.found = true;
+    call(game, u, 'body', 2.2, true);
+    alertTo(game, u, c.x, c.y, 14);
+    if (!game.alarm) ai.radioT = 2.4;
+    return;
+  }
+}
+
+/** Granata tra i piedi: via. */
+function dodge(game, u, ai, dt) {
+  if (!game.grenades.length && !game.bombs.length) return;
+  ai.dodgeT = (ai.dodgeT ?? 0) - dt;
+  if (ai.dodgeT > 0 || ai.level < 2) return;
+  ai.dodgeT = 0.35;
+  for (const b of [...game.grenades, ...game.bombs]) if (Math.hypot(b.x - u.x, b.y - u.y) < b.radius + 0.7 && game.map.los(u.x, u.y, b.x, b.y)) {
+    if (fleeFrom(game, u, b.x, b.y, 5)) { ai.state = 'retreat'; ai.retreatT = 1.3; u.crouch = false; call(game, u, 'nade', 1); }
+    return;
+  }
 }
 
 function idle(game, u, ai, dt) {
@@ -510,7 +552,7 @@ function idle(game, u, ai, dt) {
       }
       lookAround(u, ai, dt);
     }
-    moveAlong(game, u, dt, 0.7);
+    moveAlong(game, u, dt, 1.15 / u.baseSpeed);
   } else if (Array.isArray(u.patrol) && u.patrol.length) {
     if (!u.path) {
       ai.t -= dt;
@@ -522,9 +564,9 @@ function idle(game, u, ai, dt) {
       }
       lookAround(u, ai, dt);
     }
-    moveAlong(game, u, dt, 0.65);
+    moveAlong(game, u, dt, 1.15 / u.baseSpeed);
   } else {
-    if (u.path) moveAlong(game, u, dt, 0.8);
+    if (u.path) moveAlong(game, u, dt, 1.2 / u.baseSpeed);
     else { u.moving = false; lookAround(u, ai, dt); }
   }
 }
@@ -547,7 +589,7 @@ function search(game, u, ai, dt) {
   if (ai.searchN > 0 && ai.invest) {
     ai.searchN--;
     for (let i = 0; i < 8; i++) {
-      const a = Math.random() * TAU, r = rand(3, 7);
+      const a = (u.uid * 2.4 + ai.searchN * 1.9 + rand(-0.5, 0.5)) % TAU, r = rand(3, 5 + (3 - ai.searchN) * 2.5); // settori diversi per ciascuno
       const tx = ai.invest.x + Math.cos(a) * r, ty = ai.invest.y + Math.sin(a) * r;
       if (game.map.walk(Math.floor(tx), Math.floor(ty)) && setPath(game, u, tx, ty)) return;
     }
@@ -556,6 +598,7 @@ function search(game, u, ai, dt) {
 }
 
 function giveUp(game, u, ai) {
+  call(game, u, 'clear');
   ai.state = 'idle';
   ai.invest = null;
   ai.sus = 0.3;
@@ -592,6 +635,29 @@ function outnumbered(game, u, T) {
   return foes > mates + 1;
 }
 
+/** Ripiega verso il compagno piu' vicino che non sia gia' nella mischia. */
+function regroup(game, u, T) {
+  let best = null, bd = 26;
+  for (const o of game.units) {
+    if (!o.alive || o === u || o.faction !== u.faction || o.vehicle || o.scripted) continue;
+    const d = dist(u, o);
+    if (d < 5 || d > bd || dist(o, T) < 7) continue;
+    bd = d; best = o;
+  }
+  if (!best || !setPath(game, u, best.x, best.y, covered(game))) return false;
+  alertTo(game, best, T.x, T.y, 12);
+  return true;
+}
+
+/** Il bersaglio sta fermo o al riparo, o la squadra e' ammassata: e' il momento della granata. */
+function wantNade(game, u, ai, T, d) {
+  if (ai.nades <= 0 || d < 3.6 || d > 9 || (game.nadeT ?? 0) > game.t) return false;
+  const packed = game.agents.filter((a) => a.alive && !a.vehicle && dist(a, T) < 2).length;
+  if ((T.stillT ?? 0) < 2.2 && packed < 3) return false;
+  if (game.units.some((o) => o.alive && o.faction === u.faction && dist(o, T) < 3)) return false;
+  return Math.random() < 0.4;
+}
+
 function combat(game, u, ai, dt) {
   const T = ai.target;
   if (ai.reactT > 0) { ai.reactT -= dt; u.moving = false; if (T?.alive) faceTarget(u, T.x, T.y, dt); return; }
@@ -624,7 +690,11 @@ function combat(game, u, ai, dt) {
     const hpF = u.hp / u.maxHp;
     if (ai.level >= 2 && hpF < 0.3 && !hasMedikit(u) && ai.retreatCD <= 0 && outnumbered(game, u, T)) {
       ai.retreatCD = 14;
-      if (fleeFrom(game, u, T.x, T.y, 9)) { ai.state = 'retreat'; ai.retreatT = 3.5; game.fx.text(u.x, u.y, 'RIPIEGO!', '#ffb04d', 0.9); return; }
+      if (regroup(game, u, T) || fleeFrom(game, u, T.x, T.y, 9)) { ai.state = 'retreat'; ai.retreatT = 4; game.fx.text(u.x, u.y, 'RIPIEGO!', '#ffb04d', 0.9); return; }
+    }
+    if (vis && wantNade(game, u, ai, T, d)) {
+      ai.nades--; game.nadeT = game.t + 5; call(game, u, 'nade', 1.4, true);
+      u.dir = Math.atan2(T.y - u.y, T.x - u.x); throwGrenade(game, u, T.x + rand(-0.5, 0.5), T.y + rand(-0.5, 0.5));
     }
     const pressed = u.suppress > 0.55 || hpF < 0.45 || (game.t - u.lastHurtT < 0.8 && hpF < 0.75);
     if (ai.level >= 2 && ai.noCover <= 0 && pressed) {
@@ -639,13 +709,30 @@ function combat(game, u, ai, dt) {
     }
   }
 
+  // manovra assegnata dal coordinatore di squadra
+  if (ai.goal) {
+    if (game.t > ai.goalT || dist(u, ai.goal) < 0.9 || (vis && d < 3.2)) { ai.goal = null; u.path = null; }
+    else {
+      if (!u.path && !setPath(game, u, ai.goal.x, ai.goal.y, covered(game))) { ai.goal = null; return; }
+      moveAlong(game, u, dt, 1.18);
+      if (vis && d < rng) { faceTarget(u, T.x, T.y, dt); npcShoot(game, u, ai, T, wi, w, dt); }
+      return;
+    }
+  }
+  // fuoco di soppressione sull'ultima posizione nota
+  if (!vis && ai.role === 'suppress' && w.cd < 0.2 && ai.seen && game.t - ai.seen.t < 2.6 && Math.hypot(ai.seen.x - u.x, ai.seen.y - u.y) < rng) {
+    u.path = null; u.moving = false; faceTarget(u, ai.seen.x, ai.seen.y, dt);
+    if (aimedAt(u, ai.seen.x, ai.seen.y, 0.25)) fire(game, u, ai.seen.x + rand(-0.4, 0.4), ai.seen.y + rand(-0.4, 0.4), wi);
+    return;
+  }
+
   const pref = Math.min(rng * 0.72, rng - 1);
   if (vis && d <= rng * 0.96) {
     faceTarget(u, T.x, T.y, dt);
     if (ai.level >= 3 && d < rng * 0.28 && ai.repathT <= 0 && w.range > 6) {
       fleeFrom(game, u, T.x, T.y, 4);
       ai.repathT = 1.2;
-    } else if (ai.level >= 2 && ai.strafeT <= 0 && !u.path) {
+    } else if (ai.level >= 2 && ai.role !== 'overwatch' && ai.strafeT <= 0 && !u.path) {
       const a = Math.atan2(T.y - u.y, T.x - u.x) + (Math.random() < 0.5 ? 1 : -1) * Math.PI / 2;
       const r = rand(1, 2.5);
       const tx = u.x + Math.cos(a) * r, ty = u.y + Math.sin(a) * r;
@@ -675,7 +762,7 @@ function combat(game, u, ai, dt) {
       }
     }
     setPath(game, u, dx, dy);
-    if (!vis && ai.seen && game.t - ai.seen.t > 7) { ai.target = null; ai.state = 'idle'; alertTo(game, u, ai.seen.x, ai.seen.y, 7); return; }
+    if (!vis && ai.seen && game.t - ai.seen.t > 7) { ai.target = null; ai.state = 'idle'; ai.role = ai.goal = null; call(game, u, 'lost'); alertTo(game, u, ai.seen.x, ai.seen.y, 7); return; }
   }
   moveAlong(game, u, dt, 1.12);
   if (vis) {
@@ -706,9 +793,10 @@ function findCover(game, u, T, rng) {
       if (m.blocksLOS(tx - 1, ty)) adj++;
       if (m.blocksLOS(tx, ty + 1)) adj++;
       if (m.blocksLOS(tx, ty - 1)) adj++;
-      const s = -dS * 1.1 + Math.min(adj, 2) * 1.6 - (adj ? 0 : 3) - Math.abs(dT - rng * 0.75) * 0.25;
+      if (m.halfCover(cx, cy, T.x, T.y)) adj += 2; // si spara restando coperti
+      const s = -dS * 1.1 - (game.danger?.[ty * m.w + tx] || 0) * 0.5 + Math.min(adj, 2) * 1.6 - (adj ? 0 : 3) - Math.abs(dT - rng * 0.75) * 0.25;
       if (s <= bs) continue;
-      if (m.los(cx, cy, T.x, T.y)) continue;
+      if (m.los(cx, cy, T.x, T.y) && !(dT > 3.5 && m.halfCover(cx, cy, T.x, T.y))) continue;
       bs = s; best = { x: cx, y: cy, tx, ty };
     }
   }
@@ -730,13 +818,13 @@ function policeCalm(game, u, ai, dt) {
     } else { u.path = null; u.moving = false; }
     ai.warnT -= dt;
     if (!drawn(t)) {
-      game.fx.text(u.x, u.y, 'Circolare.', '#8fb4ff', 1.2);
+      u.say = { text: 'Circolare.', until: game.t + 1.6 };
       game.policeCool.set(t, game.t + 12);
       ai.state = 'idle';
       return;
     }
     if (ai.warnT <= 0) {
-      game.fx.text(u.x, u.y, 'FERMO! POLIZIA!', '#ff5a5a', 1.2);
+      u.say = { text: 'Fermo! Polizia!', until: game.t + 1.6 }; game.voice?.('police', u);
       ai.state = 'combat'; ai.target = t; ai.reactT = 0.15;
       game.addHeat(30, t);
     }
@@ -752,7 +840,7 @@ function policeCalm(game, u, ai, dt) {
       if (d > 3.2 && Math.abs(angDiff(u.dir, Math.atan2(a.y - u.y, a.x - u.x))) > 1.3) continue;
       if (!game.map.los(u.x, u.y, a.x, a.y)) continue;
       ai.state = 'warn'; ai.warnTarget = a; ai.warnT = 5.5 - ai.level * 0.5;
-      game.fx.text(u.x, u.y, "GETTA L'ARMA!", '#ffd24d', 1.8);
+      u.say = { text: 'Getta l’arma!', until: game.t + 2.4 }; game.voice?.('drop', u);
       game.sfx('warn', u.x, u.y);
       if (!game.warnedOnce) { game.warnedOnce = true; game.toast("Polizia: \"Getta l'arma!\" — rinfodera con Z o affrontala", 'warn'); }
       return;

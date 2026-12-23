@@ -1,0 +1,51 @@
+{
+  "name": "Il prezzo della Talpa",
+  "order": 12,
+  "requires": ["10-zero-assoluto"],
+  "region": {"name": "Istanbul Levante", "lat": 41, "lon": 29},
+  "image": "m12",
+  "difficulty": 4,
+  "reward": 54000,
+  "parTime": 420,
+  "script": "mission.js",
+  "seed": 612,
+  "traffic": 11,
+  "crowd": 70,
+  "weather": "clear",
+  "theme": "tramonto",
+  "briefing": "Hanno preso la Talpa. La tengono in un magazzino del porto, e nella stessa stanza c'è l'archivio che la Talpa ha rubato per noi: la mappa del nucleo di MADRE.\nVoss vuole l'archivio. Il Centralino vuole l'uomo. Le guardie hanno l'ordine di bruciare tutto appena sentono uno sparo, quindi potreste non riuscire a salvare entrambi.\nLa decisione spetta a chi sarà in quella stanza.",
+  "map": {
+    "generate": {"seed": 612, "w": 60, "h": 58, "layout": "organico", "water": "fiume"},
+    "stamps": [
+      {
+        "id": "magazzino",
+        "near": "ne",
+        "legend": {"A": "cella", "B": "deposito", "C": "archivio"},
+        "rows": ["22222222222", "2....c....2", "2.A.....C.2", "2......c..2", "2.c.......2", "2....B....2", "2..c...c..2", "2.........2", "222.....222"]
+      }
+    ]
+  },
+  "start": {"anchor": "spawn"},
+  "entities": [
+    {"kind": "civilian", "at": {"anchor": "cella"}, "id": "talpa", "name": "La Talpa", "hp": 110, "speed": 2.9, "persuadable": false, "model": "workerM"},
+    {"kind": "enemy", "at": {"anchor": "deposito"}, "id": "boia", "name": "Il Boia", "weapons": ["shotgun", "medikit"], "hp": 170, "group": "aguzzini"},
+    {"kind": "guard", "at": {"anchor": "deposito"}, "count": 4, "spread": 3, "weapons": ["uzi"], "ai": 2, "group": "aguzzini"},
+    {"kind": "guard", "at": {"anchor": "magazzino"}, "count": 3, "spread": 5, "weapons": ["uzi"], "ai": 2, "patrol": "random", "group": "esterno"},
+    {"kind": "sniper", "at": {"anchor": "magazzino", "dx": 3, "dy": 2}, "group": "esterno"},
+    {"kind": "guard", "at": {"anchor": "plaza"}, "count": 3, "spread": 6, "weapons": ["pistol"], "patrol": "random"},
+    {"kind": "police", "count": 4, "zone": "pave"},
+    {"kind": "vehicle", "at": {"anchor": "se"}, "id": "motore", "type": "van", "parked": true}
+  ],
+  "pickups": [{"item": "medikit", "at": {"anchor": "plaza", "dx": 2}}, {"item": "grenade", "at": {"anchor": "park"}}],
+  "intro": {
+    "dialog": [
+      ["Centralino", "È vivo. Per adesso. Ascoltate: qualsiasi cosa dica la Direttrice, quell'uomo ci ha salvato la pelle.", "warn"],
+      ["Voss", "Vi ricordo che l'archivio vale più di chiunque sia in quella stanza. Me compresa.", "info"]
+    ]
+  },
+  "objectives": [
+    {"id": "libera", "type": "eliminate", "group": "aguzzini", "text": "Elimina gli aguzzini nel magazzino"},
+    {"id": "scelta", "type": "custom", "requires": ["libera"], "text": "Entra nella cella e decidi"},
+    {"type": "clean", "optional": true, "bonus": 7000, "text": "Nessuna vittima civile"}
+  ]
+}

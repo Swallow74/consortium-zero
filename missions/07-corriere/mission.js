@@ -6,7 +6,7 @@ export default {
   init(ctx) {
     ctx.dialog([
       ['Centralino', 'Squadra, siete sul territorio. Quattro pacchetti, quattro recapiti: parco, piazza, nord, sud-est.', 'info'],
-      ['Centralino', 'Al nord c\'è la Nostra Gente nella security: la Talpa. Non sparatele.', 'warn'],
+      ['Centralino', 'A nord abbiamo un uomo nella sicurezza della Aurex: la Talpa. Non sparategli.', 'warn'],
     ]);
     // il contatto con la Talpa avviene solo entrando nel suo distretto
     ctx.trigger({ anchor: 'nw' }, 6, () => {
@@ -15,7 +15,7 @@ export default {
         ctx.faction(tp, 0); // cambia schieramento: ora combatte e segue con voi
         ctx.give(ctx.agents()[0], 'shotgun', 24);
         ctx.dialog([
-          ['Talpa', 'Tenete: ho messo la bomba nel mio armadietto. Il furgone è a sud-est.', 'good'],
+          ['La Talpa', 'Tenete: ho messo la bomba nel mio armadietto. Il furgone è a sud-est.', 'good'],
         ]);
       } else {
         ctx.dialog([

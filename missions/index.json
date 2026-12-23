@@ -27,6 +27,34 @@
     {
       "folder": "07-corriere",
       "id": "07-corriere"
+    },
+    {
+      "folder": "08-segnale-fantasma",
+      "id": "08-segnale-fantasma"
+    },
+    {
+      "folder": "09-la-piazza-muta",
+      "id": "09-la-piazza-muta"
+    },
+    {
+      "folder": "10-zero-assoluto",
+      "id": "10-zero-assoluto"
+    },
+    {
+      "folder": "11-assedio",
+      "id": "11-assedio"
+    },
+    {
+      "folder": "12-il-prezzo-della-talpa",
+      "id": "12-il-prezzo-della-talpa"
+    },
+    {
+      "folder": "13-oro-freddo",
+      "id": "13-oro-freddo"
+    },
+    {
+      "folder": "14-ora-zero",
+      "id": "14-ora-zero"
     }
   ]
 }

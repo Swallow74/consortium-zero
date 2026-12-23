@@ -1,6 +1,6 @@
 # Guida per agenti AI: creare missioni (anche casuali)
 
-Una missione = una cartella `missions/NN-nome/` con `mission.json` (+ `mission.js` facoltativo). Nessuna modifica al codice del motore. Riferimento completo dei campi: `README.md` (campi missione e hook `ctx`). Esempi: `missions/01..07` (minaccia a tempo: `06-esecuzione/mission.js`; kit narrativo completo: `07-corriere/mission.js`).
+Una missione = una cartella `missions/NN-nome/` con `mission.json` (+ `mission.js` facoltativo). Nessuna modifica al codice del motore. Riferimento completo dei campi: `README.md` (campi missione e hook `ctx`). Esempi: `missions/01..14` (minaccia a tempo: `06-esecuzione/mission.js`; kit narrativo: `07-corriere/mission.js`; solo JSON con obiettivi avanzati, stampi e ondate: `08`, `09`, `10`, `11`, `13`; bivi e memoria della campagna: `12` e `14`).
 
 ## Flusso consigliato
 1. **Base casuale**: `python3 tools/random_mission.py [--seed N] [--theme T] [--difficulty 1-5] [--type TIPO] [--after CART]`
@@ -19,13 +19,14 @@ Una missione = una cartella `missions/NN-nome/` con `mission.json` (+ `mission.j
 
 ## Regole di progetto
 - Percorsi relativi. Cartelle che iniziano con `_` o `.` sono ignorate dall'elenco (usale per bozze/modelli).
-- `order` univoco (le 6 campagne usano 1-6; le casuali 100+). Le missioni extra dichiarano `requires` verso un checkpoint di campagna (convenzione in fondo); `requires: []` solo per missioni volutamente aperte a tutti dal primo avvio.
+- `order` univoco (la campagna usa 1-14; le casuali 100+). Le missioni extra dichiarano `requires` verso un checkpoint di campagna (convenzione in fondo); `requires: []` solo per missioni volutamente aperte a tutti dal primo avvio.
 - Testi in italiano con accenti corretti. Nessun marchio/asset reale di terzi.
 - Non inventare campi: il validatore e il motore ignorano ciò che non conoscono.
 
 ## Mappa
 - `"map": { "generate": { "seed", "w", "h", "layout", "water", "park", "plaza", "heightBias" } }` (w,h 40-70). `layout`: `grid` (default) | `distretti` (centro denso + supra-blocchi e viali diagonali) | `radiale` (anelli concentrici + assi) | `organico` (tratti a T, isolati irregolari) | `auto` (pesca dal seed, con acqua casuale). `water`: `none|south|east|fiume|baia` (`fiume`/`baia` con ponti: le corsie non vengono tagliate). Ancore generate: `spawn plaza pad park center tower tower_door nw ne se sw` (non garantite tutte: se serve una posizione sicura usa `spawn`, `plaza`, `center`, `nw/ne/se/sw`). Verifica in playtest che un'entità con ancora mancante non sparisca (console: `ancora mancante`).
 - Oppure `"ascii"` + `"anchors"` per layout disegnati a mano (legenda in README). Le corsie `> < v ^` sono sensi unici: il traffico le rispetta e non svolta contromano; agli incroci `X` può svoltare solo verso una corsia libera nel verso giusto. Disegna pair di corsie opposte (es. righe adiacenti `>` e `<`) così le auto completano i giri; una corsia che finisce in un vicolo senza uscita legale intasa gli incroci a monte.
+- **Stampi** (`map.stamps`): il modo giusto per avere un complesso leggibile (recinto, cancelli, stanze) in una città generata. Regole: tutte le righe lunghe uguali; almeno un varco o un cancello `G`; le lettere di `legend` diventano ancore su pavimento libero; attorno allo stampo viene scavato un anello percorribile, le strade non vengono mai coperte. Dentro uno stampo gli agenti sono in area riservata: le guardie li riconoscono anche con le armi nascoste.
 - Posizioni: `[x,y]`, `{anchor,dx,dy}`, `{rect:[x0,y0,x1,y1]}`, `{random:"pave|plaza|grass|road|any", near, radius}`.
 
 ## Tema grafico (`theme`)
@@ -47,10 +48,12 @@ Override (tutti facoltativi):
 Per un nuovo preset riusabile: aggiungi una voce in `THEME_PRESETS` di `js/themes.js` (stessa forma). Mantieni contrasto: edifici/tetti distinguibili dall'asfalto, finestre luminose (`win`) più chiare del muro.
 
 ## Entità e obiettivi (riassunto sicuro)
-- `kind`: `civilian|scientist|guard|police|enemy|vip|vehicle`. `guard`=fazione corp ai 1; `enemy`=agente rivale ai 3 (usa medikit); `vip` non persuadibile salvo `persuadable:true`.
-- Armi valide: `pistol shotgun uzi longrange flamer minigun laser gauss bomb medikit` (+ `persuadertron scanner access` negli agenti/pickup). `ai` 1-3, `hp`, `speed` sono letti dal motore. Veicoli: `car van armored police`, `hostile`, `route` (lista posizioni, inseguita in ordine), `hp`.
+- `kind`: `civilian|scientist|guard|police|enemy|vip|vehicle|sniper|heavy|mech`. `sniper` tira da lontano, `heavy` è corazzato con minigun, `mech` è un camminatore lento (granate e fuoco incrociato). Il tag `fermo` tiene una guardia al suo posto anche in allarme. `guard`=fazione corp ai 1; `enemy`=agente rivale ai 3 (usa medikit); `vip` non persuadibile salvo `persuadable:true`.
+- Armi valide: `pistol shotgun uzi longrange flamer minigun laser gauss bomb medikit` (+ `persuadertron scanner access` negli agenti/pickup). `ai` 1-3, `hp`, `speed` sono letti dal motore. Veicoli: `car van bus truck armored police gunship` (la `gunship` è una cannoniera volante), `hostile`, `route` (lista posizioni, inseguita in ordine), `hp`.
 - `id` obbligatorio per ciò che un obiettivo referenzia (`target`) ; `group` per `eliminate`/`kill` di gruppi; `count>1` genera id `id_1..n`.
 - Obiettivi: `kill`(target|group|tag) `persuade` `eliminate`(group|faction) `reach`(at,radius,`via` a tappe ordinate,`all:false`,`early:true`) `retrieve`(item=id pickup quest) `destroy` `escort`(target,at) `board`(target=veicolo id) `survive`(seconds) `custom`. L'estrazione `reach` scatta per ultima (i `reach` con `via` si auto-ordinano; `early:true` la esonera). Opzionali: `optional`, `bonus`, `text`.
+- Obiettivi avanzati (parametri completi in `js/objectives.js`): `hack`, `plant`, `capture`, `defend`, `tail`, `collect`, `recruit`; vincoli `stealth`, `clean`, `intact`, `quick`. Concatenali con `id` + `requires:[id]`: restano nascosti finché non servono, e il briefing mostra «Altri ordini sul campo».
+- `tail`: la `route` deve allontanarsi sempre dalla squadra, senza tornare sui propri passi. Il bersaglio aspetta finché gli agenti non lo agganciano.
 - `escort` **prima richiede la conversione**: finché il target non è `persuadable`/persuaso il progresso è `persuadilo` e non completa MAI; un bersaglio `vip` va marcato `persuadable:true`. Attenzione: un NPC convertito passa alla fazione 0 e i nemici nelle vicinanze aprono il fuoco su di lui — calibra distanze e scorte, o il "salvataggio" diventa un suicidio del bersaglio.
 - `waves[]`: `{time|onAlarm|onHeat, entities, message, alert}` per rinforzi.
 - `policeBackup:false` disattiva i rinforzi di polizia (missioni stealth/rapide).
@@ -58,10 +61,12 @@ Per un nuovo preset riusabile: aggiungi una voce in `THEME_PRESETS` di `js/theme
 
 ## Kit narrativo (mission.js) — vetrina: `07-corriere`
 - `ctx.after(sec,fn)` / `ctx.every(sec,fn)`: scheduler basato su `g.t`; i callback che uccidono/eliminano usano `ctx.damage`/`ctx.remove`, non `killUnit` diretto.
-- `ctx.dialog([[mittente,testo,tone],...],gap)`: tostade a cascata (default 2.2 s l'una); `tone`: `info|warn|bad|good`.
+- `ctx.dialog([[mittente,testo,tone],...])`: battute radio con ritratto, in coda; `tone`: `info|warn|bad|good`.
 - `ctx.trigger(pos,radius,fn)`: esegue `fn` **una sola volta** quando un agente entra nel raggio (raggio≥4 consigliato, gli agenti sono grossi).
 - `ctx.faction(u,0)`: defezione → l'NPC diventa alleato, combatte e segue la squadra (come i persuasi). Ricorda: i nemici gli sparano.
 - `ctx.give(u,arma,mun)`, `ctx.heal(u,n)`, `ctx.remove(u)`, `ctx.heat(n)`, `ctx.weather(...)`, `ctx.lockdown(on)` (coprifuoco permanente + calore 100: ondate continue; usalo per il "climax"), `ctx.focus(x,y)` (carrellata verso un punto narrativo).
+- `ctx.choice(...)`: bivio in pausa con ritratto. `ctx.flag(k,v)` ricorda la scelta fino alla fine della campagna (si salva solo vincendo).
+- **Voci**: ogni battuta `[chi, testo]` ha un file `assets/audio/voice/<chiave>.m4a`, dove la chiave dipende dal testo esatto. Cambiare il testo rende muta la battuta finché non si rilancia `tools/assets/build_voices.py`. I ritratti si scelgono dal nome (`js/portrait.js`).
 - Ordine di esecuzione per tick: script `update` → scheduler/trigger → obiettivi. Un `ctx.complete/fail/win` interrompe il resto subito.
 - I callback dello script non devono assumere che un'entità esista: `ctx.get(id)` può essere `undefined` o morto (vedi fallback Talpa morta in `07-corriere/mission.js`).
 

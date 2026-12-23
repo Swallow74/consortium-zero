@@ -1,0 +1,75 @@
+{
+  "name": "Segnale fantasma",
+  "order": 8,
+  "requires": ["07-corriere"],
+  "region": {"name": "Kiev Bassa", "lat": 50.4, "lon": 30.5},
+  "image": "m08",
+  "difficulty": 3,
+  "reward": 46000,
+  "parTime": 420,
+  "unlocks": ["gauss"],
+  "seed": 208,
+  "traffic": 7,
+  "crowd": 46,
+  "weather": "fog",
+  "theme": "tossico",
+  "briefing": "Da tre notti i chip della città ricevono un segnale che non viene da nessuna corporazione. Un tecnico della Aurex, Oleg Marin, fa la manutenzione del relè da cui parte.\nPedinatelo dalla piazza fino al relè, armi nascoste e a distanza. Lui sa come si entra: quando il cancello si apre, violate il terminale e sparite nella nebbia.\nSe scatta l'allarme potete ancora farcela sparando, ma il premio migliore è per chi non è mai stato qui.",
+  "map": {
+    "generate": {"seed": 208, "w": 60, "h": 58, "layout": "organico", "water": "none", "park": 0.24},
+    "stamps": [
+      {
+        "id": "rele",
+        "near": "ne",
+        "legend": {"A": "terminale", "B": "cortile"},
+        "rows": ["FFFFFFFFFFFF", "F..........F", "F.22..c....F", "F.22.....b.F", "F.....A..22F", "F..c.....22F", "F..........F", "F.b..B..c..F", "F..........F", "FFFFFGGFFFFF"]
+      }
+    ]
+  },
+  "start": {"anchor": "spawn"},
+  "entities": [
+    {"kind": "civilian", "at": {"anchor": "plaza"}, "id": "marin", "name": "Oleg Marin", "hp": 60, "model": "workerM", "persuadable": false},
+    {"kind": "guard", "at": {"anchor": "cortile"}, "count": 4, "spread": 4, "weapons": ["uzi"], "ai": 2, "patrol": "random", "group": "rele"},
+    {"kind": "guard", "at": {"anchor": "terminale"}, "count": 2, "spread": 2, "weapons": ["shotgun"], "ai": 2, "group": "rele"},
+    {"kind": "sniper", "at": {"anchor": "cortile", "dx": 2, "dy": -2}, "group": "rele", "tags": ["fermo"]},
+    {"kind": "guard", "at": {"anchor": "center"}, "count": 3, "spread": 6, "weapons": ["pistol"], "patrol": "random"},
+    {"kind": "police", "count": 3, "zone": "pave"}
+  ],
+  "pickups": [{"item": "medikit", "at": {"anchor": "park"}}, {"item": "grenade", "at": {"anchor": "center"}}],
+  "intro": {
+    "dialog": [
+      ["Centralino", "Marin è in piazza. Seguitelo senza farvi notare: armi nel cappotto, almeno una dozzina di metri.", "info"],
+      ["Centralino", "Quando si volta, fermi. La gente ferma non esiste.", "info"]
+    ]
+  },
+  "objectives": [
+    {
+      "id": "pedina",
+      "type": "tail",
+      "target": "marin",
+      "route": [[31, 5], [46, 5], [46, 17], {"anchor": "rele"}],
+      "min": 3.6,
+      "max": 15,
+      "text": "Pedina il tecnico fino al relè",
+      "onDone": {"opens": "rele", "dialog": [["Centralino", "Ha aperto il cancello e non l'ha richiuso. Dentro, adesso.", "good"]]}
+    },
+    {
+      "id": "viola",
+      "type": "hack",
+      "requires": ["pedina"],
+      "at": {"anchor": "terminale"},
+      "seconds": 18,
+      "text": "Viola il terminale del relè",
+      "onDone": {
+        "dialog": [
+          ["Centralino", "Ho il flusso. Non è pubblicità, non sono ordini. È… una voce.", "warn"],
+          ["Madre", "Vi vedo. Quattro cuori, quattro chip spenti. Che peccato.", "bad"],
+          ["Voss", "Fuori di lì. Subito. E di questa cosa non parlate con nessuno.", "warn"]
+        ],
+        "weather": "rain"
+      }
+    },
+    {"type": "reach", "requires": ["viola"], "at": {"anchor": "spawn"}, "radius": 4, "text": "Tornate al punto di estrazione"},
+    {"type": "stealth", "optional": true, "bonus": 14000, "text": "Fantasmi: nessun allarme, nessuna polizia"},
+    {"type": "clean", "optional": true, "bonus": 4000, "text": "Nessuna vittima civile"}
+  ]
+}

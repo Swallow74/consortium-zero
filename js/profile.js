@@ -16,7 +16,8 @@ export function defaultProfile() {
     unlockedTier: 0,
     unlocked: [], // armi sbloccate dalle missioni
     completed: {},
-    settings: { master: 0.8, sfx: 0.9, music: 0.45, edge: false, quality: 1, speed: 1, follow: false, lighting: true, weatherFx: true },
+    flags: {}, // scelte narrative della campagna
+    settings: { master: 0.8, sfx: 0.9, music: 0.45, voice: 1, edge: false, quality: 1, speed: 1, follow: false, lighting: true, weatherFx: true },
     recruitCount: 4,
   };
 }
@@ -104,7 +105,8 @@ export function unequip(p, idx, id) {
 /** Applica il risultato di una missione al profilo; ritorna il riepilogo per il debrief. */
 export function applyResult(p, def, game) {
   const res = game.over?.result === 'win';
-  const sum = { win: res, reason: game.over?.reason || '', reward: 0, bonus: 0, penalty: 0, unlocked: [], lost: [], time: game.t, stats: { ...game.stats } };
+  const sum = { win: res, reason: game.over?.reason || '', reward: 0, bonus: 0, penalty: 0, unlocked: [], lost: [], time: game.t, stats: { ...game.stats },
+    objs: game.mission.objectives.filter((o) => !o.waiting && !(res && !o.done && !o.def.optional)).map((o) => ({ text: o.def.text || o.def.type, done: o.done, bonus: o.def.optional ? o.def.bonus : 0 })) };
   for (const u of game.agents) {
     const a = u.profileRef;
     if (!a) continue;
@@ -119,6 +121,7 @@ export function applyResult(p, def, game) {
     for (const o of game.mission.objectives) if (o.def.optional && o.done) sum.bonus += o.def.bonus || 0;
     sum.penalty = game.stats.civKills * SCORING.civilianPenalty;
     p.money += Math.max(0, sum.reward + sum.bonus - sum.penalty);
+    p.flags = { ...(p.flags || {}), ...game.mission.flags };
     for (const id of def.unlocks || []) if (!p.unlocked.includes(id)) { p.unlocked.push(id); sum.unlocked.push(id); }
     const prev = p.completed[def.id];
     if (!prev || game.t < prev.time) p.completed[def.id] = { time: Math.round(game.t) };

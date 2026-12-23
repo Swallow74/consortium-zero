@@ -47,17 +47,17 @@ export function findPath(map, sx, sy, tx, ty, o = {}) {
   out.reverse();
   if (out.length > 1) out.shift();
   if (best === goal && exact) out[out.length - 1] = { x: tx, y: ty };
-  return smooth(map, sx, sy, out);
+  return smooth(map, sx, sy, out, o.line);
 }
 
-function smooth(map, sx, sy, pts) {
+function smooth(map, sx, sy, pts, line) {
   if (pts.length < 2) return pts;
   const res = [];
   let ax = sx, ay = sy, i = 0;
   while (i < pts.length) {
     let far = i;
     for (let j = pts.length - 1; j > i; j--) {
-      if (map.clearLine(ax, ay, pts[j].x, pts[j].y, 0.25)) { far = j; break; }
+      if (map.clearLine(ax, ay, pts[j].x, pts[j].y, 0.25) && (!line || line(ax, ay, pts[j].x, pts[j].y))) { far = j; break; }
     }
     res.push(pts[far]);
     ax = pts[far].x; ay = pts[far].y;

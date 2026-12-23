@@ -1,20 +1,12 @@
 {
   "name": "Torre Nera",
   "order": 5,
-  "requires": [
-    "04-convoglio"
-  ],
-  "region": {
-    "name": "Zurigo Alta",
-    "x": 0.54,
-    "y": 0.22
-  },
+  "requires": ["04-convoglio"],
+  "region": {"name": "Zurigo Alta", "x": 0.54, "y": 0.22},
   "difficulty": 5,
   "reward": 50000,
   "parTime": 600,
-  "unlocks": [
-    "gauss"
-  ],
+  "unlocks": ["gauss"],
   "sequential": true,
   "script": "mission.js",
   "policeHostile": true,
@@ -62,154 +54,29 @@
       "........................................................",
       "........................................................"
     ],
-    "anchors": {
-      "spawn": [
-        5,
-        19
-      ],
-      "tower": [
-        41,
-        8
-      ],
-      "tower_door": [
-        40,
-        12
-      ],
-      "yard": [
-        40,
-        13
-      ],
-      "card": [
-        19,
-        25
-      ],
-      "park": [
-        19,
-        30
-      ],
-      "pad": [
-        40,
-        27
-      ],
-      "nw": [
-        14,
-        10
-      ]
-    }
+    "anchors": {"spawn": [5, 19], "tower": [41, 8], "tower_door": [40, 12], "yard": [40, 13], "card": [19, 25], "park": [19, 30], "pad": [40, 27], "nw": [14, 10]}
   },
-  "start": {
-    "anchor": "spawn"
-  },
+  "start": {"anchor": "spawn"},
   "entities": [
-    {
-      "kind": "civilian",
-      "count": 14,
-      "zone": "pave"
-    },
-    {
-      "kind": "guard",
-      "count": 5,
-      "at": {
-        "anchor": "yard"
-      },
-      "spread": 4,
-      "weapons": [
-        "uzi"
-      ],
-      "patrol": "random",
-      "group": "difesa"
-    },
-    {
-      "kind": "guard",
-      "count": 3,
-      "at": {
-        "anchor": "tower_door"
-      },
-      "spread": 2,
-      "weapons": [
-        "shotgun"
-      ],
-      "group": "difesa"
-    },
-    {
-      "kind": "enemy",
-      "count": 3,
-      "at": {
-        "anchor": "tower_door"
-      },
-      "spread": 3,
-      "weapons": [
-        "uzi",
-        "medikit"
-      ],
-      "group": "difesa"
-    },
-    {
-      "kind": "guard",
-      "count": 4,
-      "at": {
-        "anchor": "pad"
-      },
-      "spread": 5,
-      "weapons": [
-        "pistol"
-      ],
-      "patrol": "random"
-    },
-    {
-      "kind": "vip",
-      "id": "boss",
-      "name": "Presidente Kessler",
-      "at": {
-        "anchor": "tower_door",
-        "dy": 1
-      },
-      "weapons": [
-        "minigun"
-      ],
-      "hp": 160,
-      "ai": 3,
-      "group": "boss"
-    }
+    {"kind": "civilian", "count": 14, "zone": "pave"},
+    {"kind": "guard", "count": 5, "at": {"anchor": "yard"}, "spread": 4, "weapons": ["uzi"], "patrol": "random", "group": "difesa"},
+    {"kind": "guard", "count": 3, "at": {"anchor": "tower_door"}, "spread": 2, "weapons": ["shotgun"], "group": "difesa"},
+    {"kind": "enemy", "count": 3, "at": {"anchor": "tower_door"}, "spread": 3, "weapons": ["uzi", "medikit"], "group": "difesa"},
+    {"kind": "guard", "count": 4, "at": {"anchor": "pad"}, "spread": 5, "weapons": ["pistol"], "patrol": "random"},
+    {"kind": "vip", "id": "boss", "name": "Presidente Kessler", "at": {"anchor": "tower_door", "dy": 1}, "weapons": ["minigun"], "hp": 160, "ai": 3, "group": "boss"}
   ],
-  "pickups": [
-    {
-      "item": "access",
-      "at": {
-        "anchor": "card"
-      }
-    },
-    {
-      "item": "medikit",
-      "at": {
-        "anchor": "park"
-      }
-    },
-    {
-      "item": "laser",
-      "at": {
-        "anchor": "pad"
-      }
-    }
-  ],
+  "pickups": [{"item": "access", "at": {"anchor": "card"}}, {"item": "medikit", "at": {"anchor": "park"}}, {"item": "laser", "at": {"anchor": "pad"}}],
   "objectives": [
-    {
-      "type": "custom",
-      "id": "card",
-      "text": "Recupera la tessera d'accesso"
-    },
-    {
-      "type": "kill",
-      "target": "boss",
-      "text": "Elimina il presidente Kessler"
-    },
-    {
-      "type": "reach",
-      "at": {
-        "anchor": "spawn"
-      },
-      "radius": 4,
-      "text": "Estrazione"
-    }
-  ]
+    {"type": "custom", "id": "card", "text": "Recupera la tessera d'accesso"},
+    {"type": "kill", "target": "boss", "text": "Elimina il presidente Kessler"},
+    {"type": "reach", "at": {"anchor": "spawn"}, "radius": 4, "text": "Estrazione"},
+    {"type": "intact", "optional": true, "bonus": 10000, "text": "Nessun agente perduto"}
+  ],
+  "image": "m05",
+  "intro": {
+    "dialog": [
+      ["Voss", "Kessler dirige la Aurex da quella torre. Domattina la dirigerà qualcun altro.", "info"],
+      ["Kessler", "Ho pagato per avere i migliori. Vediamo quanto valgono i vostri.", "bad"]
+    ]
+  }
 }

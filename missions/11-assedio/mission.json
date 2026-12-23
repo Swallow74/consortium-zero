@@ -1,0 +1,118 @@
+{
+  "name": "L'assedio di Retroporto",
+  "order": 11,
+  "requires": ["09-la-piazza-muta"],
+  "region": {"name": "Busan Retroporto", "lat": 35.1, "lon": 129},
+  "image": "m11",
+  "difficulty": 5,
+  "reward": 72000,
+  "parTime": 540,
+  "seed": 511,
+  "traffic": 6,
+  "crowd": 26,
+  "weather": "rain",
+  "theme": "industriale",
+  "briefing": "Un nodo di MADRE è isolato in un bunker del retroporto. Copiarlo richiede tempo, e nel momento in cui vi collegate lei lo saprà.\nEntrate, avviate la copia e resistete. Usate i container come ripari, tenete libere le vie di fuga e lasciate almeno una granata per il gran finale: hanno una cannoniera.",
+  "map": {
+    "generate": {"seed": 511, "w": 60, "h": 60, "layout": "distretti", "water": "east", "heightBias": 0.6},
+    "stamps": [
+      {
+        "id": "bunker",
+        "near": "center",
+        "legend": {"A": "nodo", "B": "piazzale"},
+        "rows": [
+          "2222FFGGFF222",
+          "2...........2",
+          "2.A..b.b..k.2",
+          "2...........2",
+          "F..c.....c..F",
+          "G.....B.....G",
+          "F..c.....c..F",
+          "2...........2",
+          "2....b.b...22",
+          "222FFFGGFF222"
+        ]
+      }
+    ]
+  },
+  "start": {"anchor": "spawn"},
+  "entities": [
+    {"kind": "guard", "at": {"anchor": "piazzale"}, "count": 4, "spread": 4, "weapons": ["uzi"], "ai": 2, "group": "bunker"},
+    {"kind": "heavy", "at": {"anchor": "nodo", "dx": 1}, "group": "bunker"},
+    {"kind": "guard", "at": {"anchor": "plaza"}, "count": 3, "spread": 6, "weapons": ["uzi"], "patrol": "random"},
+    {"kind": "police", "count": 2, "zone": "pave"}
+  ],
+  "pickups": [
+    {"item": "grenade", "at": {"anchor": "piazzale", "dx": 2}},
+    {"item": "medikit", "at": {"anchor": "piazzale", "dx": -2}},
+    {"item": "medikit", "at": {"anchor": "nodo", "dx": 3, "dy": 3}},
+    {"item": "gauss", "at": {"anchor": "nodo", "dx": 2, "dy": 3}},
+    {"item": "access", "at": {"anchor": "plaza"}}
+  ],
+  "intro": {"dialog": [["Centralino", "Il bunker ha tre cancelli. La pattuglia in piazza ha una tessera, oppure bussate con l'esplosivo.", "info"]]},
+  "objectives": [
+    {
+      "id": "copia",
+      "type": "hack",
+      "at": {"anchor": "nodo"},
+      "seconds": 34,
+      "noisy": true,
+      "text": "Copia il nodo di MADRE",
+      "waves": [
+        {
+          "at": 0.12,
+          "message": "Prima squadra al cancello sud",
+          "entities": [{"kind": "guard", "at": {"anchor": "bunker"}, "count": 4, "spread": 4, "weapons": ["uzi"], "ai": 2}]
+        },
+        {
+          "at": 0.5,
+          "message": "Specialisti in arrivo",
+          "entities": [
+            {"kind": "enemy", "at": {"anchor": "bunker"}, "count": 2, "spread": 4, "weapons": ["uzi", "medikit"]},
+            {"kind": "guard", "at": {"anchor": "ne"}, "count": 3, "spread": 4, "weapons": ["shotgun"], "ai": 2}
+          ]
+        }
+      ],
+      "onDone": {"dialog": [["Centralino", "Copia a metà e la linea è caduta. Finisco via radio, ma dovete tenere il piazzale.", "warn"]]}
+    },
+    {
+      "id": "resisti",
+      "type": "defend",
+      "requires": ["copia"],
+      "at": {"anchor": "piazzale"},
+      "radius": 7,
+      "seconds": 70,
+      "grace": 30,
+      "text": "Difendi il bunker finché la copia finisce",
+      "waves": [
+        {
+          "t": 4,
+          "message": "Assalto da nord",
+          "entities": [{"kind": "guard", "at": {"anchor": "nw"}, "count": 4, "spread": 4, "weapons": ["uzi"], "ai": 2}, {"kind": "sniper", "at": {"anchor": "nw", "dx": 2}}]
+        },
+        {
+          "t": 30,
+          "message": "Un Guardiano! Colpitelo da più lati",
+          "entities": [{"kind": "mech", "at": {"anchor": "ne"}}, {"kind": "guard", "at": {"anchor": "ne"}, "count": 2, "spread": 3, "weapons": ["uzi"], "ai": 2}]
+        }
+      ],
+      "onDone": {"dialog": [["Centralino", "Copia completa! Aspettate… rotori. Rotori!", "bad"]]}
+    },
+    {
+      "id": "cielo",
+      "type": "destroy",
+      "requires": ["resisti"],
+      "group": "cannoniera",
+      "text": "Abbatti la cannoniera",
+      "onStart": {
+        "wave": {
+          "message": "Cannoniera in avvicinamento",
+          "entities": [{"kind": "vehicle", "at": {"anchor": "ne"}, "type": "gunship", "id": "cannoniera", "hostile": true, "group": "cannoniera"}]
+        }
+      },
+      "onDone": {"dialog": [["Madre", "Quella macchina aveva un nome. Non ve lo dirò.", "bad"]]}
+    },
+    {"type": "reach", "requires": ["cielo"], "at": {"anchor": "spawn"}, "radius": 4, "text": "Porta fuori la copia"},
+    {"type": "intact", "optional": true, "bonus": 12000, "text": "Nessun agente perduto"}
+  ]
+}

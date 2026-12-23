@@ -1,6 +1,8 @@
 import { hash2 } from './util.js';
 
-export const T = { PAVE: 0, ROAD: 1, GRASS: 2, WATER: 3, BLDG: 4, PLAZA: 5, FENCE: 6, GATE: 7, TREE: 8, PAD: 9 };
+export const T = { PAVE: 0, ROAD: 1, GRASS: 2, WATER: 3, BLDG: 4, PLAZA: 5, FENCE: 6, GATE: 7, TREE: 8, PAD: 9, PROP: 10 };
+// Arredi solidi (T.PROP) indicabili nelle mappe ASCII e negli stampi: bloccano il passo, non la vista
+export const PROP_CH = { o: '', c: 'crate', b: 'barrier', r: 'reactor', t: 'terminal', p: 'planter', k: 'kiosk', s: 'stall' };
 // Codici direzione corsie: 1:+x 2:-x 3:+y 4:-y 5:incrocio/libera
 export const DIR_V = [null, [1, 0], [-1, 0], [0, 1], [0, -1]];
 const ROAD_CH = { '>': 1, '<': 2, v: 3, '^': 4, X: 5, '=': 5 };
@@ -18,6 +20,9 @@ export class GameMap {
     this.rd = new Uint8Array(n);
     this.style = new Uint8Array(n);
     this.gateOpen = new Set();
+    this.gateLock = new Set(); // cancelli sbloccati per sempre (violati o fatti saltare)
+    this.passGates = false; // true mentre si calcola il percorso di chi apre i cancelli
+    this.deco = new Array(n);
     for (let y = 0; y < this.h; y++) {
       for (let x = 0; x < this.w; x++) {
         const ch = ascii[y][x] ?? '~';
@@ -38,10 +43,12 @@ export class GameMap {
         else if (ch === 'G') this.kind[i] = T.GATE;
         else if (ch === 'T') this.kind[i] = T.TREE;
         else if (ch === 'Z') this.kind[i] = T.PAD;
+        else if (PROP_CH[ch] !== undefined) { this.kind[i] = T.PROP; this.deco[i] = PROP_CH[ch]; }
         else this.kind[i] = T.PAVE;
       }
     }
     this._styleBuildings();
+    this.computeCrossings();
     this._g = new Float32Array(n);
     this._par = new Int32Array(n);
     this._stamp = new Uint32Array(n);
@@ -87,8 +94,8 @@ export class GameMap {
     if (!this.inb(x, y)) return false;
     const i = y * this.w + x;
     const k = this.kind[i];
-    if (k === T.BLDG || k === T.WATER || k === T.FENCE || k === T.TREE) return false;
-    if (k === T.GATE) return this.gateOpen.has(i);
+    if (k === T.BLDG || k === T.WATER || k === T.FENCE || k === T.TREE || k === T.PROP) return false;
+    if (k === T.GATE) return this.passGates || this.gateOpen.has(i);
     return true;
   }
   /** Blocca la linea di tiro. */
@@ -98,6 +105,44 @@ export class GameMap {
     const k = this.kind[i];
     return k === T.BLDG || (k === T.GATE && !this.gateOpen.has(i));
   }
+  /** Riparo basso: c'e' un arredo (o albero/recinto) a ridosso di (x,y) nella direzione di chi spara? */
+  halfCover(x, y, fx, fy) {
+    const d = Math.hypot(fx - x, fy - y);
+    if (d < 1.7) return false;
+    const k = this.k(Math.floor(x + ((fx - x) / d) * 0.95), Math.floor(y + ((fy - y) / d) * 0.95));
+    return k === T.PROP || k === T.TREE;
+  }
+
+  /** Strisce pedonali: corsie immediatamente prima di un incrocio (1 = si attraversa lungo y, 2 = lungo x). */
+  computeCrossings() {
+    const c = (this.cross = new Uint8Array(this.w * this.h));
+    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
+      const d = this.rdAt(x, y);
+      if (d < 1 || d > 4) continue;
+      const v = DIR_V[d];
+      if (this.rdAt(x + v[0], y + v[1]) === 5 || this.rdAt(x - v[0], y - v[1]) === 5) c[y * this.w + x] = d <= 2 ? 1 : 2;
+    }
+  }
+
+  /** Arredi solidi in piazze e slarghi: ripari per il combattimento. Mai dove chiuderebbero un passaggio. */
+  decorate(anchors = {}, seed = 1, density = 1) {
+    const keep = Object.values(anchors);
+    for (let y = 2; y < this.h - 2; y++) for (let x = 2; x < this.w - 2; x++) {
+      const i = y * this.w + x, k = this.kind[i];
+      if (k !== T.PLAZA && k !== T.PAVE) continue;
+      if (hash2(x, y, seed + 900) > (k === T.PLAZA ? 0.2 : 0.3) * density) continue;
+      let ok = true;
+      for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1 && ok; dx++) {
+        const q = this.k(x + dx, y + dy);
+        if (q !== T.PLAZA && q !== T.PAVE && q !== T.GRASS) ok = false;
+      }
+      if (!ok || keep.some((a) => Math.abs(a[0] - x) < 2.5 && Math.abs(a[1] - y) < 2.5)) continue;
+      this.kind[i] = T.PROP;
+      const r = hash2(x, y, seed + 901);
+      this.deco[i] = k === T.PLAZA ? (r < 0.5 ? 'planter' : r < 0.8 ? 'stall' : 'kiosk') : r < 0.35 ? 'planter' : r < 0.55 ? 'stall' : r < 0.8 ? 'crate' : 'barrier';
+    }
+  }
+
   cost(x, y) {
     const k = this.kind[y * this.w + x];
     return k === T.ROAD ? 2.2 : k === T.GRASS ? 1.1 : 1;

@@ -1,0 +1,99 @@
+{
+  "name": "Oro freddo",
+  "order": 13,
+  "requires": ["12-il-prezzo-della-talpa"],
+  "region": {"name": "Dubai Interna", "lat": 25.2, "lon": 55.3},
+  "image": "m13",
+  "difficulty": 5,
+  "reward": 95000,
+  "parTime": 480,
+  "seed": 713,
+  "traffic": 12,
+  "crowd": 60,
+  "weather": "clear",
+  "theme": "deserto",
+  "briefing": "MADRE paga i suoi custodi in oro: niente registri, niente tracce. Il deposito è qui, e senza paga i custodi del nucleo diventeranno molto meno fedeli.\nViolate il pannello esterno, entrate nel caveau, prendete le tre casse e portatele via con il loro stesso blindato.\nLa polizia di questa città è veloce e ben pagata. Trafugare l'oro è facile. Il difficile è la strada di casa.",
+  "map": {
+    "generate": {"seed": 713, "w": 64, "h": 60, "layout": "grid", "water": "none", "block": 12},
+    "stamps": [
+      {
+        "id": "banca",
+        "near": "center",
+        "legend": {"A": "cassa1", "B": "cassa2", "C": "cassa3", "D": "atrio"},
+        "rows": [
+          "2222222222222",
+          "2.A.2...2.B.2",
+          "2...2.C.2...2",
+          "2...2...2...2",
+          "22.222.222.22",
+          "2...........2",
+          "2..p..D..p..2",
+          "2...........2",
+          "FFFF.....FFFF",
+          "F...b...b...F",
+          "FFFFFGGGFFFFF"
+        ]
+      }
+    ]
+  },
+  "start": {"anchor": "spawn"},
+  "entities": [
+    {"kind": "guard", "at": {"anchor": "atrio"}, "count": 4, "spread": 3, "weapons": ["uzi"], "ai": 2, "group": "banca"},
+    {"kind": "heavy", "at": {"anchor": "cassa3", "dy": 1}, "group": "banca", "tags": ["fermo"]},
+    {"kind": "guard", "at": {"anchor": "cassa1", "dy": 1}, "weapons": ["shotgun"], "ai": 3, "group": "banca", "tags": ["fermo"]},
+    {"kind": "guard", "at": {"anchor": "cassa2", "dy": 1}, "weapons": ["shotgun"], "ai": 3, "group": "banca", "tags": ["fermo"]},
+    {"kind": "guard", "at": {"anchor": "banca"}, "count": 2, "spread": 5, "weapons": ["uzi"], "ai": 2, "patrol": "random"},
+    {"kind": "police", "count": 6, "zone": "pave"},
+    {"kind": "vehicle", "at": {"anchor": "banca"}, "id": "portavalori", "type": "armored", "parked": true}
+  ],
+  "pickups": [
+    {"id": "oro1", "item": "oro", "label": "Cassa d'oro", "quest": true, "at": {"anchor": "cassa1"}},
+    {"id": "oro2", "item": "oro", "label": "Cassa d'oro", "quest": true, "at": {"anchor": "cassa2"}},
+    {"id": "oro3", "item": "oro", "label": "Cassa d'oro", "quest": true, "at": {"anchor": "cassa3"}},
+    {"item": "medikit", "at": {"anchor": "atrio", "dx": 1}},
+    {"item": "grenade", "at": {"anchor": "plaza"}}
+  ],
+  "intro": {
+    "dialog": [
+      ["Centralino", "Il pannello è sul lato strada, davanti ai cancelli. Armi nascoste finché non siete dentro.", "info"],
+      ["Voss", "L'oro non mi interessa. Mi interessa che non lo abbia lei.", "info"]
+    ]
+  },
+  "objectives": [
+    {
+      "id": "pannello",
+      "type": "hack",
+      "at": {"anchor": "banca", "dx": 2, "dy": 1},
+      "seconds": 10,
+      "opens": "banca",
+      "text": "Viola il pannello dei cancelli",
+      "onDone": {"dialog": [["Centralino", "Cancelli aperti. Tre casse, tre stanze.", "good"]]}
+    },
+    {
+      "id": "oro",
+      "type": "collect",
+      "requires": ["pannello"],
+      "items": ["oro1", "oro2", "oro3"],
+      "text": "Prendi le tre casse d'oro",
+      "onDone": {
+        "heat": 100,
+        "dialog": [
+          ["Centralino", "Allarme centrale! Ogni volante della città viene da voi.", "bad"],
+          ["Capitano", "Qui il capitano Haddad. Uscite con le mani in alto e vi prometto una cella con vista.", "warn"]
+        ]
+      }
+    },
+    {"id": "blindato", "type": "board", "requires": ["oro"], "target": "portavalori", "text": "Sali sul portavalori"},
+    {
+      "type": "reach",
+      "requires": ["blindato"],
+      "at": {"anchor": "nw"},
+      "radius": 5,
+      "all": false,
+      "text": "Raggiungi il deposito sicuro a nord-ovest",
+      "onDone": {"dialog": [["Capitano", "Li abbiamo persi… no, non lo scriva nel rapporto.", "good"]]}
+    },
+    {"type": "quick", "optional": true, "seconds": 330, "bonus": 15000, "text": "Colpo lampo: chiudi in 5 minuti e mezzo"},
+    {"type": "clean", "optional": true, "bonus": 8000, "text": "Nessuna vittima civile"}
+  ]
+}

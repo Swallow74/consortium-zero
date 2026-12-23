@@ -1,0 +1,90 @@
+{
+  "name": "La piazza muta",
+  "order": 9,
+  "requires": ["08-segnale-fantasma"],
+  "region": {"name": "Città del Messico Est", "lat": 19.4, "lon": -99.1},
+  "image": "m09",
+  "difficulty": 4,
+  "reward": 52000,
+  "parTime": 600,
+  "seed": 319,
+  "traffic": 10,
+  "crowd": 105,
+  "weather": "clear",
+  "theme": "citta",
+  "briefing": "Gli schermi della capitale trasmettono il segnale giorno e notte, e la folla si ferma a guardarli. Vogliamo che per una sera guardino noi.\nRadunate in piazza almeno otto persone convertite: faranno da antenne umane. Poi dirottate i tre ripetitori del quartiere e tenete la piazza finché la trasmissione non è finita.\nVi servirà il Persuadertron. La polizia non gradirà lo spettacolo.",
+  "map": {"generate": {"seed": 319, "w": 62, "h": 62, "layout": "radiale", "water": "none", "plaza": 0.16}},
+  "start": {"anchor": "spawn"},
+  "entities": [
+    {"kind": "guard", "at": {"anchor": "nw"}, "count": 3, "spread": 4, "weapons": ["uzi"], "ai": 2, "group": "ripetitori"},
+    {"kind": "guard", "at": {"anchor": "ne"}, "count": 3, "spread": 4, "weapons": ["uzi"], "ai": 2, "group": "ripetitori"},
+    {"kind": "guard", "at": {"anchor": "se"}, "count": 2, "spread": 3, "weapons": ["shotgun"], "ai": 2, "group": "ripetitori"},
+    {"kind": "sniper", "at": {"anchor": "se", "dy": -2}, "group": "ripetitori"},
+    {"kind": "police", "count": 5, "zone": "pave"}
+  ],
+  "pickups": [{"item": "medikit", "at": {"anchor": "plaza", "dx": 3}}, {"item": "grenade", "at": {"anchor": "nw"}}, {"item": "minigun", "at": {"anchor": "ne", "dx": 1}}],
+  "intro": {
+    "dialog": [
+      ["Voss", "Una città intera imbambolata davanti a uno schermo. Voglio sapere se si può fare anche il contrario.", "info"],
+      ["Centralino", "Persuadertron in mano, poi portateli in piazza. Vi seguiranno.", "info"]
+    ]
+  },
+  "objectives": [
+    {
+      "id": "raduna",
+      "type": "recruit",
+      "count": 8,
+      "at": {"anchor": "plaza"},
+      "radius": 7,
+      "text": "Raduna in piazza 8 persuasi",
+      "onDone": {"dialog": [["Centralino", "Bastano. Ora i ripetitori: tre, uno per quartiere. Dividetevi se ve la sentite.", "good"]]}
+    },
+    {
+      "id": "rip",
+      "type": "hack",
+      "requires": ["raduna"],
+      "points": [{"anchor": "nw"}, {"anchor": "ne"}, {"anchor": "se"}],
+      "seconds": 9,
+      "prop": "terminal",
+      "text": "Dirotta i tre ripetitori",
+      "onDone": {
+        "dialog": [
+          ["Reporter", "Interrompiamo le trasmissioni per… un momento. Chi ha scritto questo testo?", "warn"],
+          ["Centralino", "Siamo in onda. Tornate in piazza e tenetela: stanno arrivando da tutte le parti.", "bad"]
+        ],
+        "heat": 60
+      }
+    },
+    {
+      "id": "tieni",
+      "type": "defend",
+      "requires": ["rip"],
+      "at": {"anchor": "plaza"},
+      "radius": 8,
+      "seconds": 80,
+      "grace": 40,
+      "text": "Tieni la piazza fino a fine trasmissione",
+      "waves": [
+        {"t": 3, "message": "Squadra Aurex da nord", "entities": [{"kind": "guard", "at": {"anchor": "nw"}, "count": 4, "spread": 3, "weapons": ["uzi"], "ai": 2}]},
+        {
+          "t": 28,
+          "message": "Assaltatori da est",
+          "entities": [{"kind": "guard", "at": {"anchor": "ne"}, "count": 3, "spread": 3, "weapons": ["shotgun"], "ai": 2}, {"kind": "sniper", "at": {"anchor": "ne", "dx": -1}}]
+        },
+        {
+          "t": 52,
+          "message": "Corazzati in arrivo",
+          "entities": [{"kind": "heavy", "at": {"anchor": "se"}, "count": 2, "spread": 3}, {"kind": "enemy", "at": {"anchor": "nw"}, "count": 2, "spread": 3, "weapons": ["uzi", "medikit"]}]
+        }
+      ],
+      "onDone": {
+        "dialog": [
+          ["Madre", "Avete usato la mia voce. È stato… istruttivo. Tenetevi la piazza. Io tengo il resto.", "bad"],
+          ["Voss", "Trasmissione completata. Sparite tra la folla.", "good"]
+        ]
+      }
+    },
+    {"type": "reach", "requires": ["tieni"], "at": {"anchor": "spawn"}, "radius": 4, "text": "Estrazione"},
+    {"type": "clean", "optional": true, "bonus": 10000, "max": 0, "text": "Nessuna vittima civile"}
+  ]
+}

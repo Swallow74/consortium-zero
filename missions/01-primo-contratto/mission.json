@@ -1,30 +1,38 @@
 {
   "name": "Primo contratto",
   "order": 1,
-  "region": { "name": "Neo Milano", "x": 0.5, "y": 0.24 },
+  "region": {"name": "Neo Milano", "x": 0.5, "y": 0.24},
   "difficulty": 1,
   "reward": 9000,
   "parTime": 300,
   "unlocks": ["longrange", "bomb"],
   "seed": 11,
-  "traffic": 8, "weather": "clear",
+  "traffic": 8,
+  "weather": "clear",
   "briefing": "Il direttore Marchetti, a capo della divisione sicurezza della Aurex Corp, ha rifiutato di cedere i suoi codici al Sindacato.\nSi trova nella piazza centrale con una piccola scorta. Elimina il bersaglio, evita il fuoco incrociato con i civili e torna al punto di estrazione.\nSuggerimento: il Persuadertron converte civili e guardie. Usa la barra ADR/PER/INT per potenziare i tuoi agenti.",
-  "map": { "generate": { "seed": 11, "w": 56, "h": 56, "layout": "grid", "water": "none" } },
-  "start": { "anchor": "spawn" },
+  "map": {"generate": {"seed": 11, "w": 56, "h": 56, "layout": "grid", "water": "none"}},
+  "start": {"anchor": "spawn"},
   "entities": [
-    { "kind": "civilian", "count": 30, "zone": "pave" },
-    { "kind": "vip", "id": "target", "name": "Direttore Marchetti", "at": { "anchor": "plaza" }, "weapons": ["pistol"], "hp": 80, "group": "vip" },
-    { "kind": "guard", "count": 4, "at": { "anchor": "plaza" }, "spread": 4, "weapon": "pistol", "patrol": "random", "group": "scorta" },
-    { "kind": "police", "count": 3, "zone": "pave" }
+    {"kind": "civilian", "count": 30, "zone": "pave"},
+    {"kind": "vip", "id": "target", "name": "Direttore Marchetti", "at": {"anchor": "plaza"}, "weapons": ["pistol"], "hp": 80, "group": "vip"},
+    {"kind": "guard", "count": 4, "at": {"anchor": "plaza"}, "spread": 4, "weapon": "pistol", "patrol": "random", "group": "scorta"},
+    {"kind": "police", "count": 3, "zone": "pave"}
   ],
-  "pickups": [
-    { "item": "shotgun", "at": { "anchor": "park" } },
-    { "item": "medikit", "at": { "anchor": "center" } }
-  ],
+  "pickups": [{"item": "shotgun", "at": {"anchor": "park"}}, {"item": "medikit", "at": {"anchor": "center"}}],
   "objectives": [
-    { "type": "kill", "target": "target", "text": "Elimina il direttore Marchetti" },
-    { "type": "eliminate", "group": "scorta", "optional": true, "bonus": 1500, "text": "Elimina la scorta" },
-    { "type": "reach", "at": { "anchor": "spawn" }, "radius": 4, "text": "Raggiungi l'estrazione" }
+    {"type": "kill", "target": "target", "text": "Elimina il direttore Marchetti"},
+    {"type": "eliminate", "group": "scorta", "optional": true, "bonus": 1500, "text": "Elimina la scorta"},
+    {"type": "reach", "at": {"anchor": "spawn"}, "radius": 4, "text": "Raggiungi l'estrazione"},
+    {"type": "clean", "optional": true, "bonus": 2000, "text": "Nessuna vittima civile"}
   ],
-  "sequential": false
+  "sequential": false,
+  "image": "m01",
+  "crowd": 70,
+  "intro": {
+    "dialog": [
+      ["Centralino", "Qui Centralino. Sarò la voce nel vostro orecchio. Clic sinistro per muovervi, clic su un bersaglio per occuparvene.", "info"],
+      ["Centralino", "Armi nel cappotto con Z: finché non le mostrate, siete quattro passanti qualunque.", "info"],
+      ["Voss", "È il vostro primo contratto. Fatemi vedere che non ho buttato i soldi degli impianti.", "info"]
+    ]
+  }
 }

@@ -1,6 +1,7 @@
-// Audio sintetizzato con WebAudio (nessun asset esterno).
+// Audio: effetti sintetizzati con WebAudio, musica e voci da file (assets/audio); senza file resta tutto sintetico.
 let ctx = null, master = null, sfxBus = null, musBus = null, ambBus = null, noiseBuf = null;
-const vol = { master: 0.8, sfx: 0.9, music: 0.45 };
+const vol = { master: 0.8, sfx: 0.9, music: 0.45, voice: 1 };
+let voiceBus = null, radioBus = null, duck = 1;
 let curOut = null;
 let musicOn = false, musicTimer = null, step = 0, intensity = 0.3, nextT = 0;
 
@@ -14,11 +15,18 @@ export function initAudio() {
   musBus = ctx.createGain();
   ambBus = ctx.createGain();
   const comp = ctx.createDynamicsCompressor();
+  voiceBus = ctx.createGain(); voiceBus.connect(master);
+  // voci radio: banda telefonica e un filo di saturazione
+  radioBus = ctx.createBiquadFilter(); radioBus.type = 'highpass'; radioBus.frequency.value = 340;
+  const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3900;
+  const ws = ctx.createWaveShaper(), cv = new Float32Array(257); for (let i = 0; i < 257; i++) { const x = i / 128 - 1; cv[i] = Math.tanh(x * 1.7); } ws.curve = cv;
+  radioBus.connect(lp); lp.connect(ws); ws.connect(voiceBus);
   sfxBus.connect(master); musBus.connect(master); ambBus.connect(master); master.connect(comp); comp.connect(ctx.destination);
   noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const d = noiseBuf.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   applyVol();
+  loadManifest();
 }
 
 export function setVolume(k, v) { vol[k] = v; applyVol(); }
@@ -28,6 +36,8 @@ function applyVol() {
   master.gain.value = vol.master;
   sfxBus.gain.value = vol.sfx;
   musBus.gain.value = vol.music * 0.5;
+  voiceBus.gain.value = (vol.voice ?? 1) * 1.1;
+  trackGains();
   ambBus.gain.value = vol.sfx * 0.8;
 }
 
@@ -94,9 +104,17 @@ const SFX = {
   turret: () => { noise(0.08, 0.3, 5000, 700); tone(260, 80, 0.08, 'square', 0.1); },
   shell: () => { tone(3200, 2600, 0.03, 'sine', 0.02); },
   step: () => { noise(0.04, 0.05, 900, 300); },
+  throw: () => { noise(0.16, 0.12, 1400, 500); tone(1500, 1500, 0.03, 'sine', 0.05); },
+  clink: () => { tone(2600, 2100, 0.07, 'triangle', 0.07); tone(3900, 3300, 0.05, 'sine', 0.03, 0.02); },
+  hack: () => { for (let i = 0; i < 5; i++) tone(700 + Math.random() * 1500, 700 + Math.random() * 1500, 0.05, 'square', 0.035, i * 0.08); },
+  hackok: () => { [660, 880, 1320, 1760].forEach((f, i) => tone(f, f, 0.12, 'triangle', 0.12, i * 0.07)); },
+  rotor: () => { noise(0.22, 0.26, 420, 120, 0, 1.2); tone(58, 46, 0.2, 'sawtooth', 0.12); },
+  thunder: () => { noise(3.4, 0.7, 420, 45, 0, 0.8); noise(0.5, 0.35, 2600, 200, 0.05); tone(48, 26, 2.6, 'sine', 0.3, 0.1); },
+  radio: () => { noise(0.07, 0.12, 5200, 2600); tone(1180, 1180, 0.05, 'sine', 0.05, 0.05); },
+  choice: () => { [220, 330, 440].forEach((f, i) => tone(f, f, 0.5, 'triangle', 0.1, i * 0.05)); },
 };
 
-const MIN_GAP = { siren: 0.7, turret: 0.12, shell: 0.06, uzi: 0.05, minigun: 0.04, hit: 0.04, flame: 0.08, click: 0.02, car: 0.2, step: 0.17 };
+const MIN_GAP = { siren: 0.7, rotor: 0.12, hack: 0.4, clink: 0.08, turret: 0.12, shell: 0.06, uzi: 0.05, minigun: 0.04, hit: 0.04, flame: 0.08, click: 0.02, car: 0.2, step: 0.17 };
 /** Riproduce un effetto con guadagno e panning stereo propri (non tocca il bus condiviso). */
 export function play(name, gainMul = 1, pan = 0) {
   if (!ctx || !SFX[name]) return;
@@ -153,14 +171,16 @@ function schedule() {
 }
 export function startMusic(i = 0.3) {
   intensity = i;
+  if (man?.music) return playScene(i <= 0.15 ? 'menu' : 'game');
+  if (!man) wantScene = i <= 0.15 ? 'menu' : 'game';
   if (!ctx || musicOn) return;
   musicOn = true;
   nextT = ctx.currentTime + 0.1;
   step = 0;
   musicTimer = setInterval(schedule, 100);
 }
-export function setIntensity(i) { intensity = i; }
-export function stopMusic() { musicOn = false; clearInterval(musicTimer); }
+export function setIntensity(i) { if (Math.abs(i - intensity) < 0.01) return; intensity = i; trackGains(); }
+export function stopMusic() { musicOn = false; clearInterval(musicTimer); playScene(null); }
 
 // ---- Ambienti meteo: loop di rumore filtrato (pioggia / vento / ronzio citta') ----
 let ambient = null; // { kind, gain, nodes:[] }
@@ -220,4 +240,79 @@ export function stopAmbient(fade = 0.4) {
     for (const n of nodes) { try { n.stop ? n.stop() : n.disconnect(); } catch (e) { /* gia' fermo */ } }
     try { gain.disconnect(); } catch (e) { /* ignora */ }
   }, fade * 1000 + 120);
+}
+
+// ---- File audio: musica a strati (calma/combattimento) e voci ----
+const ROOT = 'assets/audio/';
+let man = null, manReq = null, wantScene = null, scene = null, tracks = [], voiceNow = null;
+const bufs = new Map();
+
+function loadManifest() {
+  manReq ||= fetch(ROOT + 'manifest.json').then((r) => (r.ok ? r.json() : null)).catch(() => null).then((j) => {
+    man = j || {};
+    if (man.music && (wantScene || musicOn)) { const w = wantScene || 'game'; musicOn = false; clearInterval(musicTimer); playScene(w); }
+  });
+}
+function track(file, layer) {
+  const el = new Audio(ROOT + file); el.loop = true; el.preload = 'auto';
+  const g = ctx.createGain(); g.gain.value = 0.0001;
+  ctx.createMediaElementSource(el).connect(g); g.connect(musBus);
+  return { el, g, layer };
+}
+/** 'menu', 'game' (due strati sovrapposti secondo l'intensita') oppure null per il silenzio. */
+function playScene(sc) {
+  wantScene = sc;
+  if (!ctx || !man?.music || scene === sc) return;
+  scene = sc;
+  const old = tracks; tracks = [];
+  for (const t of old) { t.g.gain.cancelScheduledValues(ctx.currentTime); t.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.7); setTimeout(() => { t.el.pause(); t.el.src = ''; t.g.disconnect(); }, 3200); }
+  if (!sc) return;
+  const M = man.music, one = (l) => l[Math.floor(Math.random() * l.length)];
+  tracks = sc === 'menu' ? [track(one(M.menu), 'menu')] : [track(one(M.calm), 'calm'), track(one(M.combat), 'combat')];
+  for (const t of tracks) t.el.play().catch(() => {});
+  trackGains();
+}
+function trackGains() {
+  if (!ctx) return;
+  for (const t of tracks) {
+    const hot = intensity >= 0.7, v = t.layer === 'menu' ? 1 : t.layer === 'combat' ? (hot ? 1 : 0.0001) : hot ? 0.0001 : intensity >= 0.5 ? 0.95 : 0.75;
+    t.g.gain.cancelScheduledValues(ctx.currentTime); t.g.gain.setTargetAtTime(v * 1.7 * duck, ctx.currentTime, hot && t.layer === 'combat' ? 0.35 : 1.4);
+  }
+}
+async function sample(file) {
+  if (!bufs.has(file)) bufs.set(file, fetch(ROOT + file).then((r) => r.arrayBuffer()).then((b) => ctx.decodeAudioData(b)).catch(() => null));
+  return bufs.get(file);
+}
+/** Chiave di una battuta: la stessa usata da tools/assets/build_voices.py. */
+export function voiceKey(who, text) {
+  const s = `${who}|${text}`.toLowerCase().normalize('NFC');
+  let h = 2166136261;
+  for (const c of new TextEncoder().encode(s)) h = Math.imul(h ^ c, 16777619);
+  return (h >>> 0).toString(36);
+}
+/** Battuta con ritratto: ritorna la durata in secondi, 0 se manca il file. */
+export async function speak(who, text) {
+  const k = voiceKey(who, text), f = man?.voice?.[k];
+  if (!ctx || !f || !(vol.voice > 0)) return 0;
+  const b = await sample(`voice/${k}.m4a`);
+  if (!b) return 0;
+  hush();
+  const s = ctx.createBufferSource(); s.buffer = b;
+  s.connect(man.live?.includes(who) ? voiceBus : radioBus); s.start();
+  voiceNow = s; duck = 0.45; trackGains();
+  s.onended = () => { if (voiceNow === s) { voiceNow = null; duck = 1; trackGains(); } };
+  return b.duration;
+}
+export function hush() { if (voiceNow) { try { voiceNow.stop(); } catch (e) { /* gia' ferma */ } voiceNow = null; duck = 1; trackGains(); } }
+const barkT = {};
+/** Grida brevi nel mondo (nemici, polizia, agenti, altoparlanti). */
+export async function bark(kind, gain = 1, pan = 0) {
+  const l = man?.bark?.[kind], now = ctx?.currentTime ?? 0;
+  if (!l?.length || !(vol.voice > 0) || now - (barkT[kind] ?? -9) < 1.2) return;
+  barkT[kind] = now;
+  const b = await sample(`bark/${l[Math.floor(Math.random() * l.length)]}.m4a`);
+  if (!b) return;
+  const s = ctx.createBufferSource(), g = ctx.createGain(), p = ctx.createStereoPanner();
+  s.buffer = b; s.playbackRate.value = 0.95 + Math.random() * 0.1; g.gain.value = gain; p.pan.value = Math.max(-1, Math.min(1, pan));
+  s.connect(g); g.connect(p); p.connect(voiceBus); s.start();
 }

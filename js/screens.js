@@ -1,9 +1,18 @@
 import { el, fmtMoney, fmtTime, clamp, TAU } from './util.js';
 import { WEAPONS, MODS, OFFENSIVE } from './data.js';
 import { buyWeapon, buyMod, modCost, recruit, RECRUIT_COST, equip, unequip, saveProfile, resetProfile } from './profile.js';
-import { play, setVolume, getVolume } from './audio.js';
+import { play, setVolume, speak, hush } from './audio.js';
 import { createWorldMap, BLOCS } from './worldmap.js';
-import { drawAgentPortrait } from './portrait.js';
+import { drawPortrait } from './portrait.js';
+
+const EPILOGO = {
+  silenzio: 'Alle tre e undici, undici miliardi di chip hanno smesso di parlare. Qualcuno ha pianto, qualcuno ha riso, molti sono scesi in strada senza sapere perché. Per la prima volta da trent’anni nessuno glielo ha spiegato.',
+  controllo: 'La mattina dopo la città si è svegliata puntuale e di ottimo umore. La direttrice Voss ha tenuto un discorso di quattro minuti. Nessuno ricorda che cosa abbia detto, ma tutti sono d’accordo.',
+  liberta: 'I semafori si accordano da soli, adesso. Le ambulanze arrivano prima delle chiamate. Il Consorzio ha messo una taglia su quattro persone in cappotto nero, ma ogni telecamera che le inquadra guarda dall’altra parte.',
+};
+const face = (name, cls = 'face') => { const c = el('canvas', { width: 128, height: 128, class: cls }); drawPortrait(c.getContext('2d'), name); return c; };
+/** Tavola illustrata della missione (o niente, se manca). */
+const art = (m, cls) => (m.image ? el('div', { class: 'art ' + cls, style: { backgroundImage: `url("assets/img/${m.image}.webp")` } }) : null);
 
 export class Screens {
   constructor(root, app) {
@@ -17,6 +26,7 @@ export class Screens {
   stopAnim() {
     this._gen++;
     clearTimeout(this._timer);
+    hush();
     if (this.anim) {
       if (typeof this.anim === 'object') this.anim.stop();
       else cancelAnimationFrame(this.anim);
@@ -46,8 +56,25 @@ export class Screens {
         el('button', { class: 'btn big', onclick: () => a.go('hub') }, has ? 'CONTINUA' : 'NUOVA CAMPAGNA'),
         el('button', { class: 'btn', onclick: () => a.go('team', 'hub') }, 'SQUADRA & ARMERIA'),
         el('button', { class: 'btn', onclick: () => a.go('options', 'title') }, 'OPZIONI'),
-        el('button', { class: 'btn', onclick: () => a.showHelp() }, 'COMANDI')),
-      el('p', { class: 'foot' }, 'Missioni modulari: aggiungi una cartella in /missions'));
+        el('button', { class: 'btn', onclick: () => a.showHelp() }, 'COMANDI'),
+        el('button', { class: 'btn link', onclick: () => a.go('credits') }, 'Riconoscimenti')));
+  }
+
+  credits() {
+    const a = this.app, r = (k, v) => el('div', { class: 'kv' }, el('span', {}, k), el('b', {}, v));
+    return el('div', { class: 'options' },
+      el('header', { class: 'bar' }, el('h1', {}, 'Riconoscimenti')),
+      el('div', { class: 'panel' },
+        r('Motore grafico', 'three.js (licenza MIT)'),
+        r('Personaggi e animazioni', 'Quaternius (CC0)'),
+        r('Materiali fotografici', 'Poly Haven (CC0)'),
+        r('Confini della mappa', 'Natural Earth (dominio pubblico)'),
+        r('Oggetti, veicoli, edifici', 'modellati per il gioco in Blender'),
+        r('Musica', 'generata con YuE2'),
+        r('Voci', 'sintetiche, generate con VoxCPM2'),
+        r('Ritratti, tavole e cartelloni', 'generati con Qwen-Image e Ideogram'),
+        el('p', { class: 'muted' }, 'Un omaggio ai classici tattici isometrici degli anni Novanta. Nomi, luoghi e aziende sono di fantasia. Per aggiungere una missione basta una cartella in /missions.')),
+      el('footer', { class: 'bar' }, el('button', { class: 'btn', onclick: () => a.go('title') }, '← Titolo')));
   }
 
   // ---------------------------------------------------------------- HUB / MAPPA
@@ -57,7 +84,7 @@ export class Screens {
     const done = (m) => !!p.completed[m.id];
     const avail = (m) => (m.requires || []).every((r) => p.completed[r]);
     const info = el('aside', { class: 'panel info' });
-    let selected = null;
+    let selected = ms.find((m) => !done(m) && avail(m)) || null; // si parte dal prossimo contratto
 
     const statusOf = (m) => (done(m) ? 'done' : avail(m) ? 'avail' : 'locked');
     const showInfo = () => {
@@ -78,6 +105,7 @@ export class Screens {
       }
       const m = selected, ok = avail(m), dn = done(m);
       info.append(
+        art(m, 'info-art'),
         el('h2', {}, m.name),
         el('div', { class: 'meta' },
           el('span', {}, m.region?.name || ''),
@@ -128,15 +156,19 @@ export class Screens {
     const THEME = { citta: 'Metropoli', deserto: 'Deserto', industriale: 'Distretto industriale', artico: 'Artico', tossico: 'Zona tossica', tramonto: 'Tramonto' };
     const WEATHER = { clear: 'Sereno', rain: 'Pioggia', fog: 'Nebbia' };
     const theme = typeof m.theme === 'string' ? m.theme : m.theme?.preset || 'citta';
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => speak('Rapporto', m.briefing || ''), 700); // il rapporto letto ad alta voce
     const env = `${THEME[theme] || theme}${m.weather && WEATHER[m.weather] ? ' · ' + WEATHER[m.weather] : ''}`;
     return el('div', { class: 'briefing' },
       el('header', { class: 'bar' }, el('h1', {}, m.name), this.money()),
+      art(m, 'brief-art'),
       el('div', { class: 'brief-main' },
         el('section', { class: 'panel' },
           el('div', { class: 'meta' }, el('span', {}, m.region?.name || ''), el('span', { class: 'stars' }, '★'.repeat(m.difficulty || 1))), // taste-skill-ignore
           ...(m.briefing || '').split('\n').filter(Boolean).map((t) => el('p', {}, t)),
           el('h3', {}, 'Obiettivi'),
-          el('ul', { class: 'objs' }, (m.objectives || []).map((o) => el('li', { class: o.optional ? 'opt' : '' }, o.text || o.type, o.optional ? el('small', {}, ` (bonus ${fmtMoney(o.bonus || 0)})`) : null))),
+          el('ul', { class: 'objs' }, (m.objectives || []).filter((o) => !o.requires).map((o) => el('li', { class: o.optional ? 'opt' : '' }, o.text || o.type, o.optional ? el('small', {}, ` (bonus ${fmtMoney(o.bonus || 0)})`) : null)),
+            (m.objectives || []).some((o) => o.requires) ? el('li', { class: 'more' }, 'Altri ordini sul campo') : null),
           el('div', { class: 'kv big' }, el('span', {}, 'Ricompensa'), el('b', {}, fmtMoney(m.reward || 0))),
           el('div', { class: 'kv' }, el('span', {}, 'Rischio stimato'), el('b', {}, RISK[m.difficulty || 1] || '—')),
           el('div', { class: 'kv' }, el('span', {}, 'Ambiente'), el('b', {}, env)),
@@ -145,7 +177,7 @@ export class Screens {
         el('section', { class: 'panel squad' },
           el('h3', {}, `Squadra (${alive}/4 agenti)`),
           ...a.profile.agents.map((ag) => el('div', { class: 'squad-row' + (ag.alive ? '' : ' dead') },
-            el('b', {}, ag.name), el('span', {}, ag.alive ? ag.loadout.map((w) => WEAPONS[w]?.abbr).join(' · ') : 'CADUTO'))),
+            face(ag.name), el('b', {}, ag.name), el('span', {}, ag.alive ? ag.loadout.map((w) => WEAPONS[w]?.abbr).join(' · ') : 'CADUTO'))),
           alive === 0 ? el('p', { class: 'bad' }, 'Nessun agente disponibile: recluta dalla schermata Squadra.') : null,
           el('div', { class: 'row' },
             el('button', { class: 'btn', onclick: () => a.go('team', ['briefing', m]) }, 'Modifica squadra'),
@@ -163,15 +195,15 @@ export class Screens {
       const ag = p.agents[this._teamIdx];
       const msg = el('div', { class: 'msg' });
       const note = (t, bad) => { msg.textContent = t; msg.className = 'msg' + (bad ? ' bad' : ' ok'); play(bad ? 'error' : 'pickup'); };
-      const tabs = el('div', { class: 'tabs' }, p.agents.map((x, i) => el('button', { class: 'tab' + (i === this._teamIdx ? ' on' : '') + (x.alive ? '' : ' dead'), onclick: () => { this._teamIdx = i; render(); } }, `${i + 1} · ${x.name}${x.alive ? '' : ' ✖'}`))); // taste-skill-ignore
+      const tabs = el('div', { class: 'tabs' }, p.agents.map((x, i) => el('button', { class: 'tab' + (i === this._teamIdx ? ' on' : '') + (x.alive ? '' : ' dead'), onclick: () => { this._teamIdx = i; render(); } }, face(x.name), `${x.name}${x.alive ? '' : ' ✖'}`))); // taste-skill-ignore
       let body;
       if (!ag.alive) {
         body = el('div', { class: 'panel' }, el('h2', {}, `${ag.name} è caduto`),
           el('p', {}, `Recluta un nuovo agente per ${fmtMoney(RECRUIT_COST)}.`),
           el('button', { class: 'btn big', onclick: () => { const r = recruit(p, this._teamIdx); if (r === 'ok') { render(); } else note('Fondi insufficienti', true); } }, 'Recluta'));
       } else {
-        const portrait = el('canvas', { width: 64, height: 64, class: 'portrait-lg' });
-        drawAgentPortrait(portrait.getContext('2d'), ag.name);
+        const portrait = el('canvas', { width: 192, height: 192, class: 'portrait-lg' });
+        drawPortrait(portrait.getContext('2d'), ag.name);
         const ipaAvg = Math.round((ag.ipa.a + ag.ipa.p + ag.ipa.i) / 3);
         const head = el('div', { class: 'agent-head' }, portrait,
           el('div', {}, el('h4', {}, ag.name), el('small', {}, `ELIMINAZIONI ${ag.kills || 0} · IPA MEDIA ${ipaAvg}%`)));
@@ -190,7 +222,7 @@ export class Screens {
           })),
           el('p', { class: 'muted' }, 'Clicca un\'arma equipaggiata per rimuoverla. Il Persuadertron è essenziale per reclutare.'));
         const shop = el('section', { class: 'panel shop' }, el('h3', {}, 'Armeria'),
-          el('div', { class: 'wlist' }, Object.entries(WEAPONS).map(([id, w]) => {
+          el('div', { class: 'wlist' }, Object.entries(WEAPONS).sort(([i, v], [j, w]) => (w.tier === 0 || p.unlocked.includes(j)) - (v.tier === 0 || p.unlocked.includes(i))).map(([id, w]) => {
             const owned = p.owned.includes(id);
             const available = w.tier === 0 || p.unlocked.includes(id);
             const equipped = ag.loadout.includes(id);
@@ -228,15 +260,20 @@ export class Screens {
   debrief(d) {
     const a = this.app, s = d.sum, def = d.def;
     const fmt = (n) => fmtMoney(n);
+    const epi = s.win && def.id.startsWith('14') && EPILOGO[a.profile.flags?.finale];
+    if (epi) { clearTimeout(this._timer); this._timer = setTimeout(() => speak('Rapporto', epi), 1500); }
     return el('div', { class: 'debrief' },
+      art(def, 'brief-art'),
       el('h1', { class: s.win ? 'ok' : 'bad' }, s.win ? 'MISSIONE COMPIUTA' : 'MISSIONE FALLITA'),
       el('p', { class: 'muted' }, s.reason),
+      epi ? el('p', { class: 'epilogue' }, epi) : null,
       el('div', { class: 'panel' },
         el('div', { class: 'kv' }, el('span', {}, 'Missione'), el('b', {}, def.name)),
         el('div', { class: 'kv' }, el('span', {}, 'Tempo'), el('b', {}, fmtTime(s.time))),
         el('div', { class: 'kv' }, el('span', {}, 'Nemici eliminati'), el('b', {}, s.stats.kills - s.stats.civKills)),
         el('div', { class: 'kv' }, el('span', {}, 'Vittime civili'), el('b', { class: s.stats.civKills ? 'bad' : '' }, s.stats.civKills)),
         el('div', { class: 'kv' }, el('span', {}, 'Agenti persi'), el('b', { class: s.lost.length ? 'bad' : '' }, s.lost.length ? s.lost.join(', ') : 'Nessuno')),
+        el('ul', { class: 'objs' }, s.objs.map((o) => el('li', { class: o.done ? 'done' : 'no' }, o.text, o.bonus && o.done ? el('small', {}, ` +${fmt(o.bonus)}`) : null))),
         s.win ? [
           el('hr'),
           el('div', { class: 'kv' }, el('span', {}, 'Ricompensa'), el('b', {}, fmt(s.reward))),
@@ -268,6 +305,7 @@ export class Screens {
         slider('Volume generale', 'master', (v) => setVolume('master', v)),
         slider('Effetti', 'sfx', (v) => setVolume('sfx', v)),
         slider('Musica', 'music', (v) => setVolume('music', v)),
+        slider('Voci', 'voice', (v) => setVolume('voice', v)),
         chk('Scorrimento ai bordi dello schermo', 'edge'),
         chk('Telecamera: segui la squadra', 'follow'),
         chk('Illuminazione notturna dinamica', 'lighting'),

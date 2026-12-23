@@ -46,6 +46,19 @@ function suppressRay(game, shooter, x0, y0, dx, dy, len, amt, hit) {
   }
 }
 
+/** Chi sta dietro un arredo rispetto al tiratore schiva parte dei colpi (di piu' se fermo). */
+export function shielded(game, t, u) {
+  return t.kind !== 'vehicle' && game.map.halfCover(t.x, t.y, u.x, u.y) && Math.random() < (t.moving ? 0.25 : 0.55);
+}
+
+/** Granata a parabola: rimbalza sui muri ed esplode a tempo. */
+export function throwGrenade(game, u, x, y) {
+  const d = Math.max(0.5, Math.hypot(x - u.x, y - u.y)), T = 0.45 + d * 0.06, G = 9;
+  game.grenades.push({ x: u.x, y: u.y, z: 0.9, vx: (x - u.x) / T, vy: (y - u.y) / T, vz: (G * T) / 2 - 0.9 / T, G, t: T + 0.75, radius: WEAPONS.grenade.radius, dmg: WEAPONS.grenade.dmg, owner: u, spin: Math.random() * 6 });
+  u.flash = 0; u.cd = Math.max(u.cd, 0.7);
+  game.sfx('throw', u.x, u.y);
+}
+
 /** Spara con l'arma corrente dell'unita'. Ritorna true se ha sparato. */
 export function fire(game, u, tx, ty, widx = null) {
   const idx = widx ?? u.cur;
@@ -74,7 +87,8 @@ export function fire(game, u, tx, ty, widx = null) {
       const h = r.hits[0];
       const endT = h ? h.t : r.maxT;
       game.fx.tracer(mx, my, u.x + r.dx * endT, u.y + r.dy * endT, w.tracer, 1.4, 0.07);
-      if (h) damage(game, h.o, w.dmg, u, 'bullet', a);
+      if (h && shielded(game, h.o, u)) { game.fx.spark(h.o.x, h.o.y, 0.4, 4); game.fx.puff(h.o.x - r.dx * 0.5, h.o.y - r.dy * 0.5); }
+      else if (h) damage(game, h.o, w.dmg, u, 'bullet', a);
       else if (r.wall) { game.fx.spark(u.x + r.dx * endT, u.y + r.dy * endT, 0.6, 3); game.fx.puff(u.x + r.dx * (endT - 0.05), u.y + r.dy * (endT - 0.05)); }
       if (p === 0 || p === 3) suppressRay(game, u, u.x, u.y, r.dx, r.dy, endT, w.dmg > 40 ? 0.35 : 0.14, h?.o);
     }
@@ -136,6 +150,7 @@ export function damage(game, v, amt, src, type = 'bullet', ang = null) {
   if (v.faction === 0 && src && src.faction !== 0 && type !== 'explosion') {
     if (src.kind !== 'turret' && src.kind !== 'vehicle') amt *= [0.55, 0.55, 0.7, 0.85][src.ai?.level ?? 1] ?? 0.7;
   }
+  if (v.kind === 'mech' && type === 'bullet') amt *= 0.6; // corazza
   if (v.shield > 0) {
     const ab = Math.min(v.shield, amt * 0.6);
     v.shield -= ab;
@@ -148,7 +163,7 @@ export function damage(game, v, amt, src, type = 'bullet', ang = null) {
   if (ang !== null) v.hitDir = ang;
   v.lastAttacker = src;
   v.lastHurtT = game.t;
-  game.fx.blood(v.x, v.y, type === 'fire' ? 1 : 3 + (amt > 30 ? 4 : 0));
+  if (v.kind === 'mech' || v.bot) game.fx.spark(v.x, v.y, 0.7, 3); else game.fx.blood(v.x, v.y, type === 'fire' ? 1 : 3 + (amt > 30 ? 4 : 0));
   game.sfx('hit', v.x, v.y);
   if (v.hp <= 0) killUnit(game, v, src, type);
   else game.onHurt?.(v, src);
@@ -164,8 +179,10 @@ export function killUnit(game, v, src, type) {
   v.fallDir = v.hitDir ?? Math.random() * 6.28;
   v.deathType = type;
   if (v.vehicle) { v.vehicle.passengers = v.vehicle.passengers.filter((p) => p !== v); v.vehicle = null; }
-  game.fx.blood(v.x, v.y, 12);
-  game.fx.decal(v.x, v.y, 0.35, 'rgba(110,10,28,0.6)');
+  if (v.kind === 'mech') { v.fallDir = v.dir; game.fx.explosion(v.x, v.y, 1.6); game.sfx('explosion', v.x, v.y); }
+  else if (v.bot) game.fx.spark(v.x, v.y, 0.4, 14);
+  else game.fx.blood(v.x, v.y, 12);
+  if (v.kind !== 'mech' && !v.bot) game.fx.decal(v.x, v.y, 0.35, 'rgba(110,10,28,0.6)');
   game.sfx('death', v.x, v.y);
   // drop armi
   const drops = v.weapons.filter((w) => OFFENSIVE.has(WEAPONS[w.id]?.type) && w.ammo > 0);
@@ -187,8 +204,8 @@ export function killUnit(game, v, src, type) {
     game.stats.kills++;
     if (v.origFaction === 3 && !v.persuaded) {
       game.stats.civKills++;
-      game.addHeat(30, src);
-    } else if (v.origFaction === 2 && !v.persuaded) game.addHeat(35, src);
+      game.crime(v); game.witnessed(v, src, 30);
+    } else if (v.origFaction === 2 && !v.persuaded) { game.crime(v); game.addHeat(35, src); }
     if (v.persuaded) game.stats.persuadedLost++;
   }
   // panico nei dintorni
@@ -249,6 +266,7 @@ export function explode(game, x, y, radius, dmg, src, skip = null) {
     const d = Math.hypot(v.x - x, v.y - y);
     if (d < R + 0.5) damage(game, v, dmg * (1 - Math.min(0.8, d / (R + 0.5))), src, 'explosion');
   }
+  game.breach?.(x, y, R);
   for (const b of game.bombs) if (b.t > 0.05 && Math.hypot(b.x - x, b.y - y) < R) b.t = 0.05;
 }
 
@@ -311,7 +329,7 @@ export function giveWeapon(u, id, ammo) {
   const ex = u.weapons.find((w) => w.id === id);
   if (ex) {
     const w = WEAPONS[id];
-    if (w.type === 'hit' || w.type === 'flame' || w.type === 'beam' || w.type === 'missile' || w.type === 'medikit' || w.type === 'bomb') ex.ammo = Math.min((w.ammo || 1) * 2, ex.ammo + (ammo ?? w.ammo ?? 1));
+    if (w.type === 'hit' || w.type === 'flame' || w.type === 'beam' || w.type === 'missile' || w.type === 'medikit' || w.type === 'bomb' || w.type === 'throw') ex.ammo = Math.min((w.ammo || 1) * 2, ex.ammo + (ammo ?? w.ammo ?? 1));
     return false;
   }
   if (u.weapons.length >= 8) return false;

@@ -1,0 +1,100 @@
+{
+  "name": "Zero assoluto",
+  "order": 10,
+  "requires": ["08-segnale-fantasma"],
+  "region": {"name": "Svalbard", "lat": 78, "lon": 16},
+  "image": "m10",
+  "difficulty": 4,
+  "reward": 58000,
+  "parTime": 480,
+  "unlocks": ["laser"],
+  "seed": 410,
+  "traffic": 4,
+  "crowd": 22,
+  "weather": "clear",
+  "theme": "artico",
+  "briefing": "Il segnale consuma energia, e l'energia viene da qui: tre reattori a fusione dietro una recinzione, nel buio artico.\nEntrate dal cancello sud (tessera, bomba o le guardie stesse), piazzate una carica su ogni reattore e uscite prima che l'innesco unico le faccia saltare tutte insieme.\nI Guardiani, i camminatori corazzati, sono lenti: granate e fuoco incrociato.",
+  "map": {
+    "generate": {"seed": 410, "w": 60, "h": 60, "layout": "distretti", "water": "baia", "heightBias": 0.6},
+    "stamps": [
+      {
+        "id": "centrale",
+        "near": "center",
+        "legend": {"A": "reattore1", "B": "reattore2", "C": "reattore3", "D": "ingresso"},
+        "rows": [
+          "FFFFFFGGGFFFFFFF",
+          "F..............F",
+          "F.rA..22...Br..F",
+          "F.r...22....r..F",
+          "F..............F",
+          "F..b..c...b....F",
+          "F.....CrrC.....F",
+          "F.44........44.F",
+          "F.44..b..b..44.F",
+          "F.......D......F",
+          "F..............F",
+          "FFFFFFGGGFFFFFFF"
+        ]
+      }
+    ]
+  },
+  "start": {"anchor": "spawn"},
+  "entities": [
+    {"kind": "guard", "at": {"anchor": "ingresso"}, "count": 4, "spread": 4, "weapons": ["uzi"], "ai": 2, "patrol": "random", "group": "centrale"},
+    {"kind": "guard", "at": {"anchor": "reattore1"}, "count": 2, "spread": 2, "weapons": ["shotgun"], "ai": 2, "group": "centrale"},
+    {"kind": "guard", "at": {"anchor": "reattore2"}, "count": 2, "spread": 2, "weapons": ["uzi"], "ai": 2, "group": "centrale"},
+    {"kind": "mech", "at": {"anchor": "reattore3", "dy": 2}, "id": "mech1", "name": "Guardiano", "group": "centrale"},
+    {"kind": "sniper", "at": {"anchor": "reattore3", "dx": 1, "dy": -2}, "group": "centrale", "tags": ["fermo"]},
+    {"kind": "guard", "at": {"anchor": "plaza"}, "count": 3, "spread": 6, "weapons": ["pistol"], "patrol": "random"},
+    {"kind": "police", "count": 2, "zone": "pave"}
+  ],
+  "pickups": [
+    {"item": "access", "at": {"anchor": "plaza", "dx": 2}},
+    {"item": "bomb", "at": {"anchor": "nw"}},
+    {"item": "grenade", "at": {"anchor": "park"}},
+    {"item": "medikit", "at": {"anchor": "ingresso"}}
+  ],
+  "intro": {
+    "dialog": [
+      ["Centralino", "Meno trentuno. Le guardie stanno vicine ai reattori per scaldarsi: buon per noi, sono distratte.", "info"],
+      ["Centralino", "Una pattuglia in piazza ha una tessera. In alternativa: una bomba apre qualsiasi cancello.", "info"]
+    ]
+  },
+  "objectives": [
+    {
+      "id": "cariche",
+      "type": "plant",
+      "points": [{"anchor": "reattore1"}, {"anchor": "reattore2"}, {"anchor": "reattore3"}],
+      "seconds": 5,
+      "together": true,
+      "fuse": 50,
+      "booms": 5,
+      "blast": 3.6,
+      "text": "Piazza le cariche sui tre reattori",
+      "onPoint": {"alarm": true},
+      "onDone": {
+        "dialog": [
+          ["Centralino", "Innesco unico armato: cinquanta secondi. Correte!", "bad"],
+          ["Madre", "Freddo. Sapete che non lo sento? Ma sento loro, uno a uno, quando si spengono.", "bad"]
+        ],
+        "wave": {
+          "message": "Rinforzi al cancello",
+          "entities": [
+            {"kind": "enemy", "at": {"anchor": "centrale"}, "count": 2, "spread": 4, "weapons": ["uzi", "medikit"]},
+            {"kind": "guard", "at": {"anchor": "centrale"}, "count": 3, "spread": 5, "weapons": ["uzi"], "ai": 2}
+          ]
+        }
+      }
+    },
+    {
+      "type": "reach",
+      "requires": ["cariche"],
+      "at": {"anchor": "spawn"},
+      "radius": 4,
+      "text": "Raggiungi l'estrazione prima dell'esplosione",
+      "onDone": {"dialog": [["Voss", "Mezzo emisfero ha appena perso il segnale. Bel lavoro.", "good"]]}
+    },
+    {"type": "kill", "target": "mech1", "optional": true, "bonus": 7000, "text": "Distruggi il Guardiano"},
+    {"type": "intact", "optional": true, "bonus": 8000, "text": "Nessun agente perduto"}
+  ]
+}

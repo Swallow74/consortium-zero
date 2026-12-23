@@ -4,12 +4,15 @@ import { Unit, Vehicle, Pickup, mkWeapon } from './units.js';
 import { Fx } from './fx.js';
 import { findPath, findRoadPath, opposite } from './path.js';
 import { updateAgent, updateNPC, setPath, ensureAI, alertTo, drawn } from './ai.js';
+import { CityLife } from './citylife.js';
+import { squadThink, call } from './squad.js';
 import { damage, explode, giveWeapon, killUnit, destroyVehicle, useMedikit, plantBomb, persuade, rayHit } from './combat.js';
-import { play, setIntensity } from './audio.js';
+import { play, setIntensity, bark } from './audio.js';
 import { rng as mkRng, clamp, rand, TAU, gauss } from './util.js';
 import { MissionState } from './mission.js';
 import { resolveTheme } from './themes.js';
 
+const FEMALE = new Set(['Nyx', 'Iris', 'Mira', 'Vega', 'Sable']);
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export class Game {
@@ -18,12 +21,18 @@ export class Game {
     this.profile = profile;
     this.anchors = mapData.anchors || {};
     this.map = new GameMap(mapData.ascii);
+    this.zones = mapData.zones || {};
+    if (mapData.decor) this.map.decorate(this.anchors, def.seed ?? 7, mapData.decor);
     this.rnd = mkRng((def.seed ?? 7) + 99);
     this.units = [];
     this.vehicles = [];
     this.pickups = [];
     this.bombs = [];
     this.projectiles = [];
+    this.grenades = [];
+    this.scenery = []; // oggetti di scena delle missioni (solo visivi)
+    this.comms = []; // messaggi radio con ritratto e voce
+    this.gatePass = false;
     this.fx = new Fx();
     this.byId = new Map();
     this.t = 0;
@@ -60,6 +69,7 @@ export class Game {
     this.spawnAgents();
     for (const e of def.entities || []) this.spawnEntity(e);
     for (const p of def.pickups || []) this.spawnPickup(p);
+    this.life = new CityLife(this);
     this.waves = (def.waves || []).map((w) => ({ ...w, fired: false }));
     this.mission = new MissionState(this, def, script);
     this.mission.init();
@@ -105,6 +115,7 @@ export class Game {
     const team = this.profile.agents.filter((a) => a.alive).slice(0, 4);
     const offs = [[0, 0], [1, 0], [0, -1], [1, -1], [2, 0], [0, 1], [1, 1], [2, -1]];
     const used = new Set();
+    this.gatePass = team.some((a) => a.loadout.includes('access'));
     team.forEach((a, i) => {
       let p = null;
       for (const [ox, oy] of offs) {
@@ -157,7 +168,7 @@ export class Game {
           }
         } else if (e.area && Array.isArray(e.area)) pos = this.resolvePos({ rect: e.area });
         else pos = this.resolvePos({ random: e.zone || 'pave' }, { minFrom: this.start, minDist: e.minDist ?? 12 });
-        if (pos && !isVeh && this.map.reach && !this.map.reach[Math.floor(pos.y) * this.map.w + Math.floor(pos.x)]) pos = null;
+        if (pos && !isVeh && !e.at && this.map.reach && !this.map.reach[Math.floor(pos.y) * this.map.w + Math.floor(pos.x)]) pos = null;
         if (pos && !e.at && Math.hypot(pos.x - this.start.x, pos.y - this.start.y) < (e.minDist ?? 12)) pos = null;
       }
       if (!pos) continue;
@@ -166,6 +177,7 @@ export class Game {
       if (isVeh) {
         let t = null;
         for (let r = 0; r < 10 && !t; r++) for (let dy = -r; dy <= r && !t; dy++) for (let dx = -r; dx <= r && !t; dx++) if (this.map.isRoad(Math.floor(pos.x) + dx, Math.floor(pos.y) + dy)) t = [Math.floor(pos.x) + dx, Math.floor(pos.y) + dy];
+        if (!t && e.type === 'gunship') t = [Math.floor(pos.x), Math.floor(pos.y)];
         if (!t) continue;
         const d = this.map.rdAt(t[0], t[1]);
         ent = new Vehicle(e.type || 'car', t[0] + 0.5, t[1] + 0.5, { id, heading: e.heading || (d >= 1 && d <= 4 ? d : 1), hp: e.hp, color: e.color, hostile: e.hostile, faction: e.faction ?? (e.hostile ? 1 : 3), group: e.group, tags: e.tags });
@@ -173,12 +185,17 @@ export class Game {
         if (e.route) ent.route = e.route.map((s) => this.resolvePos(s)).filter(Boolean);
         ent.traffic = !!e.traffic;
         ent.keep = true;
+        if (e.model) ent.model = e.model;
+        if (ent.type === 'gunship') { ent.x = pos.x; ent.y = pos.y; ent.fly = true; ent.armed = true; ent.ang = 0; ent.parked = false; }
         this.vehicles.push(ent);
       } else {
         const weapons = e.weapons || (e.weapon ? [e.weapon] : undefined);
-        let patrol = e.patrol;
+        let patrol = e.patrol ?? (e.kind === 'police' ? 'random' : undefined);
         if (Array.isArray(patrol)) patrol = patrol.map((s) => this.resolvePos(s)).filter(Boolean);
         ent = new Unit(e.kind, pos.x, pos.y, { id, name: e.name, hp: e.hp, weapons, ai: e.ai, vision: e.vision, patrol, persuadable: e.persuadable, persuadeCost: e.persuadeCost, group: e.group, tags: e.tags, speed: e.speed, color: e.color, faction: e.faction, dir: e.dir });
+        ent.grenades = e.grenades ?? (e.kind === 'enemy' ? 2 : e.kind === 'guard' && (e.ai ?? 1) >= 2 ? 1 : 0);
+        if (e.model) ent.model = e.model;
+        if (e.kind === 'mech') ent.persuadable = false;
         if (e.kind === 'vip' && e.persuadable === undefined) ent.persuadable = false;
         this.addUnit(ent);
       }
@@ -227,6 +244,7 @@ export class Game {
   persuadeUsed() { return this.units.reduce((s, u) => s + (u.alive && u.persuaded ? u.persuadeCost : 0), 0); }
 
   soundGain(x, y) {
+    if (this.demo) return 0;
     const d = Math.hypot(x - this.listener.x, y - this.listener.y);
     return clamp(1.15 - d / 38, 0.06, 1);
   }
@@ -235,6 +253,9 @@ export class Game {
     const pan = clamp(((x - y) - (this.listener.x - this.listener.y)) / 22, -0.85, 0.85);
     play(name, this.soundGain(x, y) * mul, pan);
   }
+
+  /** Voce posizionale (grida dei nemici, polizia). */
+  voice(kind, u) { bark(kind, this.soundGain(u.x, u.y) * 0.9, clamp(((u.x - u.y) - (this.listener.x - this.listener.y)) / 22, -0.85, 0.85)); }
 
   toast(msg, kind = 'info') {
     this.msgId = (this.msgId || 0) + 1;
@@ -308,6 +329,14 @@ export class Game {
     return res;
   }
 
+  /** L'agente conferma l'ordine. */
+  ack(units, kind) {
+    const u = units.find((q) => q.alive);
+    if (!u || this.demo || (this.ackT ?? 0) > this.t) return;
+    this.ackT = this.t + 7;
+    bark((FEMALE.has(u.name) ? 'f_' : 'm_') + kind, 0.75);
+  }
+
   _give(u, order, queue) {
     if (queue && u.order) u.queue.push(order);
     else { u.order = order; u.queue = []; u.path = null; u.repaths = 0; }
@@ -321,9 +350,11 @@ export class Game {
     for (const v of vs) this.driveTo(v, x, y);
     const out = units.filter((u) => !u.vehicle);
     const f = this.formation(out.length, x, y);
+    if (!queue) this.ack(units, 'move');
     out.forEach((u, i) => this._give(u, { type: 'move', x: f[i].x, y: f[i].y }, queue));
   }
   orderAttack(units, target, queue = false) {
+    this.ack(units, 'attack');
     for (const u of units) if (u.alive && !u.vehicle) this._give(u, { type: 'attack', target }, queue);
   }
   orderPersuade(units, target, queue = false) {
@@ -387,11 +418,12 @@ export class Game {
       return;
     }
     v.flash = Math.max(0, v.flash - dt);
+    if (v.fly) return this.updateGunship(v, dt);
     v.engageT = Math.max(0, (v.engageT || 0) - dt);
     v.panicT = Math.max(0, (v.panicT || 0) - dt);
     if (v.hostile && !v.player && (v.type === 'armored' || v.armed)) this.vehicleTurret(v, dt);
     if (v.dispatch) {
-      if (Math.random() < dt * 0.8) this.sfx('siren', v.x, v.y, 0.8);
+      if (Math.random() < dt * 0.8) this.sfx('siren', v.x, v.y, v.dispatch.medic ? 0.5 : 0.8);
       const d = v.dispatch;
       if (Math.hypot(v.x - d.x, v.y - d.y) < 7 || (!v.path && v.speed < 0.2)) { this.unloadPolice(v); return; }
     }
@@ -448,6 +480,7 @@ export class Game {
           const nx = tx + DIR_V[dd][0], ny = ty + DIR_V[dd][1];
           return map.isRoad(nx, ny) && boxFree(nx, ny, dd, 4);
         });
+        if (dirs.length === 1 && v.panicT <= 0 && this.redLight(v, tx, ty, dirs[0])) { v.speed = Math.max(0, v.speed - dt * 10); return; }
         if (dirs.length) nd = dirs.includes(v.heading) && Math.random() < 0.7 ? v.heading : dirs[Math.floor(Math.random() * dirs.length)];
         else {
           // nessun sbocco libero: se la strada continua è solo coda (aspetta); moncone → sparisce
@@ -460,6 +493,7 @@ export class Game {
           return;
         }
       }
+      if (nd && v.path && !v.dispatch && !v.player && !v.hostile && this.redLight(v, tx, ty, nd)) { v.speed = Math.max(0, v.speed - dt * 10); return; }
       if (nd) { v.heading = nd; v.nx = tx + 0.5 + DIR_V[nd][0]; v.ny = ty + 0.5 + DIR_V[nd][1]; }
       else { v.speed = Math.max(0, v.speed - dt * 10); return; }
     }
@@ -516,7 +550,87 @@ export class Game {
     if (v.speed > 2 && Math.random() < dt * 0.6) this.sfx('car', v.x, v.y);
   }
 
+  /** Rosso: ci si ferma prima delle strisce. */
+  redLight(v, tx, ty, d) {
+    const x = tx + DIR_V[d][0], y = ty + DIR_V[d][1];
+    return !!this.map.cross[y * this.map.w + x] && this.map.rdAt(x + DIR_V[d][0], y + DIR_V[d][1]) === 5 && this.life.light(d <= 2 ? 0 : 1) !== 'g';
+  }
+
+  /** Cannoniera volante: gira attorno alla squadra, spara a raffica, si allontana se danneggiata. */
+  updateGunship(v, dt) {
+    const t = this.nearestAgent(v.x, v.y);
+    if (!t) return;
+    v.orb = (v.orb ?? 0) + dt * 0.34;
+    v.pull = Math.max(0, (v.pull ?? 0) - dt);
+    if (v.hp < v.maxHp * 0.5 && !v.pulled) { v.pulled = true; v.pull = 8; this.toast('La cannoniera si sgancia per rientrare', 'warn'); }
+    const R = v.pull > 0 ? 17 : 5.6, gx = t.x + Math.cos(v.orb) * R, gy = t.y + Math.sin(v.orb) * R;
+    const dx = gx - v.x, dy = gy - v.y, d = Math.hypot(dx, dy) || 1, sp = Math.min(v.maxSpeed, d * 1.3);
+    v.vx = (v.vx ?? 0) + ((dx / d) * sp - (v.vx ?? 0)) * Math.min(1, dt * 1.6);
+    v.vy = (v.vy ?? 0) + ((dy / d) * sp - (v.vy ?? 0)) * Math.min(1, dt * 1.6);
+    v.x = clamp(v.x + v.vx * dt, 0.5, this.map.w - 0.5); v.y = clamp(v.y + v.vy * dt, 0.5, this.map.h - 0.5);
+    v.speed = Math.hypot(v.vx, v.vy);
+    v.ang += clamp(((Math.atan2(t.y - v.y, t.x - v.x) - v.ang + Math.PI * 3) % TAU) - Math.PI, -dt * 2, dt * 2) || 0;
+    if (Math.random() < dt * 5) this.sfx('rotor', v.x, v.y, 0.9);
+    if (v.hp < v.maxHp * 0.4 && Math.random() < dt * 12) this.fx.smoke(v.x, v.y, 3.4, rand(4, 8), 1.2);
+    v.hostile = true; this.alarm = true;
+    this.vehicleTurret(v, dt);
+  }
+
   // ------------- eventi -------------
+  /** Segna luogo e ora dell'ultimo fatto di sangue (testimoni, soccorsi). */
+  crime(at) { this.crimeT = this.t; this.crimeAt = { x: at.x, y: at.y }; }
+
+  /** Il calore sale subito solo se un poliziotto vede; altrimenti ci pensano i testimoni. */
+  witnessed(at, src, n) {
+    if (this.units.some((p) => p.alive && p.faction === 2 && Math.hypot(p.x - at.x, p.y - at.y) < 17 && this.map.los(p.x, p.y, at.x, at.y))) this.addHeat(n, src);
+  }
+
+  /** Allarme via radio: tutta la guarnigione converge. */
+  radioCall(u, at) {
+    u.radio = false;
+    if (u.faction === 2) { this.addHeat(20, at); return; }
+    if (!this.alarm) { this.toast('Allarme generale: hanno chiamato rinforzi', 'bad'); play('alarm'); }
+    this.alertAllies(u, at, true);
+  }
+
+  /** Un'esplosione vicina fa saltare i cancelli. */
+  breach(x, y, r) {
+    for (const [gx, gy] of this.gateTiles) if (Math.hypot(gx + 0.5 - x, gy + 0.5 - y) < r) this.unlockGate(gx, gy);
+  }
+  unlockGate(gx, gy) {
+    const i = gy * this.map.w + gx;
+    if (!this.map.gateLock.has(i)) { this.map.gateLock.add(i); this.map.gateOpen.add(i); this.sfx('gate', gx, gy); }
+  }
+  /** Dentro un'area recintata della missione: qui nessuno e' un passante. */
+  restricted(x, y) { for (const k in this.zones) { const z = this.zones[k]; if (x > z.x0 && x < z.x1 && y > z.y0 && y < z.y1) return true; } return false; }
+  openZone(id) {
+    const z = this.zones[id];
+    for (const [gx, gy] of this.gateTiles) if (!z || (gx >= z.x0 && gx < z.x1 && gy >= z.y0 && gy < z.y1)) this.unlockGate(gx, gy);
+  }
+
+  /** Messaggio radio: ritratto, testo e (se c'e') voce. */
+  comm(who, text, kind = 'info') { this.comms.push({ who, text, kind, t: this.t }); }
+
+  orderThrow(units, x, y) {
+    const c = units.filter((u) => u.alive && !u.vehicle && u.weapons.some((w) => w.id === 'grenade' && w.ammo > 0)).sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+    if (!c) return false;
+    this._give(c, { type: 'throw', x, y }, false);
+    return true;
+  }
+
+  updateGrenades(dt) {
+    for (let i = this.grenades.length - 1; i >= 0; i--) {
+      const b = this.grenades[i];
+      b.t -= dt; b.vz -= b.G * dt; b.spin += dt * 9;
+      const nx = b.x + b.vx * dt, ny = b.y + b.vy * dt;
+      if (this.map.blocksLOS(Math.floor(nx), Math.floor(b.y))) b.vx *= -0.4; else b.x = nx;
+      if (this.map.blocksLOS(Math.floor(b.x), Math.floor(ny))) b.vy *= -0.4; else b.y = ny;
+      b.z += b.vz * dt;
+      if (b.z < 0) { b.z = 0; b.vz = Math.abs(b.vz) * 0.35; b.vx *= 0.35; b.vy *= 0.35; if (b.vz > 0.6) this.sfx('clink', b.x, b.y); }
+      if (b.t <= 0) { this.grenades.splice(i, 1); explode(this, b.x, b.y, b.radius, b.dmg, b.owner); }
+    }
+  }
+
   addHeat(n, src) {
     if (src) this.heatSrc = { x: src.x, y: src.y };
     if (this.policeAlways) return;
@@ -559,6 +673,7 @@ export class Game {
 
   unloadPolice(v) {
     const d = v.dispatch;
+    if (d.medic) return this.life.unloadMedics(v);
     v.dispatch = null;
     v.parked = true; v.path = null;
     const weapons = d.lvl >= 3 ? [['uzi'], ['shotgun'], ['uzi', 'medikit']] : [['pistol'], ['pistol'], ['shotgun']];
@@ -649,14 +764,14 @@ export class Game {
   }
 
   scare(u, x, y) {
-    if (!u.alive || u.faction !== 3) return;
+    if (!u.alive || u.faction !== 3 || u.scripted) return;
     u.panic = Math.max(u.panic, 3 + Math.random() * 4);
     u.ai ||= { state: 'idle', t: 0 };
     u.ai.fx = x; u.ai.fy = y; u.path = null; u.ai.state = 'flee0';
   }
 
   noise(x, y, r, src, shot = false, loud = false) {
-    if (shot && src?.faction === 0) this.lastShotT = this.t;
+    if (shot && src?.faction === 0) { this.lastShotT = this.t; this.crimeT = this.t; this.crimeAt = { x, y }; }
     for (const u of this.units) {
       if (!u.alive || u === src || u.vehicle) continue;
       const dx = u.x - x, dy = u.y - y;
@@ -670,6 +785,7 @@ export class Game {
         if (this.hostile(u, src) || (u.faction === 2 && this.heat > 0)) {
           // i muri attutiscono: oltre metà portata serve la linea di vista, salvo esplosioni
           if (d > r * 0.55 && !loud && !this.map.los(u.x, u.y, x, y)) continue;
+          if (u.ai?.state === 'idle') call(this, u, 'noise');
           alertTo(this, u, src.x + rand(-1.5, 1.5), src.y + rand(-1.5, 1.5), 9);
         }
       }
@@ -691,21 +807,26 @@ export class Game {
 
   onKill(v, src) {
     this.mission.onKill(v, src);
+    if (v.radio) this.fx.text(v.x, v.y, 'CHIAMATA INTERROTTA', '#5dff9a');
+    if (v.faction !== 0 && v.kind !== 'vehicle') { const m = this.units.find((o) => o.alive && o.faction === v.faction && o.ai?.state === 'combat' && Math.hypot(o.x - v.x, o.y - v.y) < 9); if (m) call(this, m, 'down'); }
     if (v.persuaded && v.kind !== 'vehicle') this.toast(`${v.name} persuaso perso`, 'warn');
   }
   onPersuade(o, a) {
     this.mission.onPersuade(o, a);
   }
 
-  alertAllies(u, T) {
+  /** A voce si avvisa chi e' vicino; via radio (o ad allarme gia' dato) tutti. */
+  alertAllies(u, T, radio = false) {
+    const R = radio ? 40 : this.alarm || u.faction === 2 ? 16 : 7.5;
     for (const o of this.units) {
-      if (!o.alive || o === u || o.faction !== u.faction || o.persuaded) continue;
-      if (Math.hypot(o.x - u.x, o.y - u.y) > 16) continue;
+      if (!o.alive || o === u || o.faction !== u.faction || o.persuaded || o.scripted) continue;
+      if (Math.hypot(o.x - u.x, o.y - u.y) > R) continue;
       if (o.faction === 2 && this.heat <= 0) continue;
       const ai = ensureAI(o);
-      if (ai.state === 'idle' || ai.state === 'suspicious' || ai.state === 'alert') { ai.state = 'idle'; alertTo(this, o, T.x, T.y, 10); }
+      if (radio && o.tags.includes('fermo')) continue; // guardie di posto: non lasciano la posizione
+      if (ai.state === 'idle' || ai.state === 'suspicious' || ai.state === 'alert') { ai.state = 'idle'; alertTo(this, o, T.x + rand(-2, 2), T.y + rand(-2, 2), radio ? 18 : 10); }
     }
-    this.alarm = true;
+    if (radio) this.alarm = true;
   }
 
   remember(f, t) { this.mem[f].set(t.id, { x: t.x, y: t.y, t: this.t }); }
@@ -723,11 +844,17 @@ export class Game {
   update(dt) {
     this.t += dt;
     this.fx.update(dt);
-    const hasCombat = this.units.some((u) => u.alive && u.ai?.state === 'combat');
-    setIntensity(hasCombat ? 0.8 : this.heat > 0 ? 0.55 : 0.3);
+    const hasCombat = this.units.some((u) => u.alive && u.ai?.state === 'combat' && u.ai.target?.faction === 0);
+    this.hot = hasCombat ? 6 : Math.max(0, (this.hot || 0) - dt);
+    setIntensity(this.hot > 0 ? 0.8 : this.heat > 0 || this.alarm ? 0.5 : 0.3);
 
+    this.life.update(dt);
+    this.squadT = (this.squadT ?? 0) - dt;
+    if (this.squadT <= 0) { this.squadT = 0.6; squadThink(this); }
     for (const u of this.units) {
       if (!u.alive) continue;
+      u.stillT = u.moving ? 0 : (u.stillT || 0) + dt;
+      u.hacking = (u.hackT || 0) > this.t;
       u.cd = Math.max(0, u.cd - dt);
       u.flash = Math.max(0, u.flash - dt);
       u.hurt = Math.max(0, u.hurt - dt);
@@ -752,6 +879,8 @@ export class Game {
 
     for (const v of this.vehicles) this.updateVehicle(v, dt);
     this.vehicles = this.vehicles.filter((v) => !v.gone);
+    this.paT = (this.paT ?? rand(25, 45)) - dt;
+    if (this.paT <= 0 && !this.demo) { this.paT = rand(45, 80); bark(this.alarm || this.heat > 40 ? 'pa_alarm' : 'pa', 0.42, rand(-0.5, 0.5)); } // altoparlanti cittadini
     this.traffic.t -= dt;
     if (this.traffic.t <= 0) {
       this.traffic.t = 1.5;
@@ -761,6 +890,7 @@ export class Game {
 
     this.updateProjectiles(dt);
     this.updateBombs(dt);
+    this.updateGrenades(dt);
     this.updatePickups(dt);
 
     this.gateT -= dt;
@@ -796,8 +926,9 @@ export class Game {
     this.tickT -= dt;
     if (this.tickT <= 0) { this.tickT = 0.2; this.mission.tick(0.2); }
 
-    // pulizia cadaveri
-    if (this.units.length > 120) {
+    // pulizia: corpi raccolti e cadaveri in eccesso
+    if (this.units.some((u) => u.gone)) this.units = this.units.filter((u) => !u.gone);
+    if (this.units.length > 190) {
       const dead = this.units.filter((u) => !u.alive).sort((a, b) => a.deadT - b.deadT);
       const rm = new Set(dead.slice(0, Math.max(0, dead.length - 40)));
       if (rm.size) this.units = this.units.filter((u) => !rm.has(u));
@@ -809,7 +940,8 @@ export class Game {
     const carriers = this.agents.filter((a) => a.alive && a.has('access'));
     for (const [gx, gy] of this.gateTiles) {
       const i = gy * this.map.w + gx;
-      const near = carriers.some((a) => Math.hypot(a.x - gx - 0.5, a.y - gy - 0.5) < 2.8);
+      if (this.map.gateLock.has(i)) continue;
+      const near = carriers.some((a) => Math.hypot(a.x - gx - 0.5, a.y - gy - 0.5) < 2.8) || this.units.some((u) => u.alive && u.path && (u.faction === 1 || u.faction === 2 || u.scripted) && Math.hypot(u.x - gx - 0.5, u.y - gy - 0.5) < 1.6);
       const occupied = this.units.some((u) => u.alive && Math.hypot(u.x - gx - 0.5, u.y - gy - 0.5) < 1.3);
       if (near && !this.map.gateOpen.has(i)) { this.map.gateOpen.add(i); this.sfx('gate', gx, gy); }
       else if (!near && !occupied && this.map.gateOpen.has(i)) this.map.gateOpen.delete(i);

@@ -7,9 +7,13 @@ import json, os, re, sys
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 MROOT = os.path.join(ROOT, "missions")
 ANCHORS = {"spawn", "plaza", "pad", "park", "center", "tower", "tower_door", "nw", "ne", "se", "sw"}
-KINDS = {"civilian", "scientist", "guard", "police", "enemy", "vip", "vehicle"}
-VTYPES = {"car", "van", "armored", "police"}
-OBJ = {"kill", "persuade", "eliminate", "reach", "retrieve", "destroy", "escort", "survive", "custom", "board"}
+KINDS = {"civilian", "scientist", "guard", "police", "enemy", "vip", "vehicle", "sniper", "heavy", "mech"}
+VTYPES = {"car", "van", "armored", "police", "bus", "truck", "gunship"}
+OBJ = {"kill", "persuade", "eliminate", "reach", "retrieve", "destroy", "escort", "survive", "custom", "board",
+       "hack", "plant", "capture", "defend", "tail", "collect", "recruit", "stealth", "clean", "intact", "quick"}
+CONSTRAINTS = {"stealth", "clean", "intact", "quick"}
+ACT_KEYS = {"if", "dialog", "message", "kind", "weather", "lockdown", "heat", "opens", "flag", "wave", "focus", "alarm", "objective", "after", "t"}
+TILES = set(" .,;~=+0123456789FGoTcbrtpks")
 ZONES = {"pave", "plaza", "grass", "road", "any"}
 WEATHER = {"clear", "rain", "fog"}
 LAYOUTS = {"grid", "distretti", "radiale", "organico", "auto"}
@@ -134,11 +138,34 @@ def validate(folder, known=None, cycle=None):
         if g.get("water") is not None and g["water"] not in WATERS:
             err.append(f"map.generate.water non valido: {g['water']} (validi: {'|'.join(sorted(WATERS))})")
 
+    # stampi: strutture disegnate a mano sopra la citta' generata; le lettere della legenda diventano ancore
+    stamp_anchors, zones = set(), set()
+    if not gen and m.get("stamps"):
+        err.append("map.stamps richiede map.generate")
+    for i, st in enumerate(m.get("stamps", [])):
+        w = f"map.stamps[{i}]"
+        rows, leg = st.get("rows", []), st.get("legend", {})
+        if not st.get("id"):
+            err.append(f"{w}: id mancante")
+        if not rows or len({len(r) for r in rows}) != 1:
+            err.append(f"{w}: rows vuote o di lunghezza diversa")
+        if isinstance(st.get("near"), str) and st["near"] not in ANCHORS:
+            err.append(f"{w}: near '{st['near']}' sconosciuta")
+        used = set("".join(rows))
+        for ch, name in leg.items():
+            if ch not in used:
+                err.append(f"{w}: la lettera '{ch}' della legenda non compare in rows")
+            stamp_anchors.add(name)
+        for ch in sorted(used - set(leg) - TILES):
+            err.append(f"{w}: carattere '{ch}' non riconosciuto")
+        zones.add(st.get("id"))
+        stamp_anchors.add(st.get("id"))
+
     def pos_ok(spec, where):
         if spec is None or isinstance(spec, list):
             return
         if "anchor" in spec:
-            if gen and spec["anchor"] not in ANCHORS and spec["anchor"] not in m.get("anchors", {}):
+            if gen and spec["anchor"] not in ANCHORS and spec["anchor"] not in m.get("anchors", {}) and spec["anchor"] not in stamp_anchors:
                 err.append(f"{where}: ancora sconosciuta '{spec['anchor']}'")
         elif not any(k in spec for k in ("rect", "random", "x")):
             err.append(f"{where}: posizione non valida")
@@ -146,12 +173,13 @@ def validate(folder, known=None, cycle=None):
             err.append(f"{where}: random '{spec['random']}' non valido")
 
     pos_ok(d.get("start"), "start")
-    ids = set()
-    for i, e in enumerate(d.get("entities", [])):
-        w = f"entities[{i}]"
+    ids, pk_ids, obj_ids, ents = set(), set(), set(), []
+
+    def entity(e, w):
         if e.get("kind") not in KINDS:
             err.append(f"{w}: kind non valido")
-            continue
+            return
+        ents.append(e)
         if e["kind"] == "vehicle" and e.get("type", "car") not in VTYPES:
             err.append(f"{w}: type veicolo non valido")
         if e.get("zone") and e["zone"] not in ZONES:
@@ -168,7 +196,55 @@ def validate(folder, known=None, cycle=None):
             ids.add(e["id"])
         if e.get("group"):
             ids.add("group:" + e["group"])
-    pk_ids = set()
+
+    def dialog(lines, w):
+        for j, ln in enumerate(lines):
+            if not (isinstance(ln, str) or (isinstance(ln, list) and 2 <= len(ln) <= 3 and all(isinstance(x, str) for x in ln))):
+                err.append(f"{w}[{j}]: battuta non valida (usa [chi, testo, tipo])")
+
+    def wave(v, w):
+        if not v.get("entities"):
+            err.append(f"{w}: ondata senza entities")
+        for j, e in enumerate(v.get("entities", [])):
+            entity(e, f"{w}.entities[{j}]")
+        if v.get("to"):
+            pos_ok(v["to"], w + ".to")
+
+    def act(a, w):
+        if not a:
+            return
+        for k in a:
+            if k not in ACT_KEYS:
+                err.append(f"{w}: azione sconosciuta '{k}'")
+        if a.get("weather") and a["weather"] not in WEATHER:
+            err.append(f"{w}.weather non valido")
+        dialog(a.get("dialog", []), w + ".dialog")
+        if a.get("wave"):
+            wave(a["wave"], w + ".wave")
+        for z in ([a["opens"]] if isinstance(a.get("opens"), str) else a.get("opens", [])):
+            if z not in zones:
+                err.append(f"{w}: zona '{z}' inesistente")
+        if a.get("focus"):
+            pos_ok(a["focus"], w + ".focus")
+        if a.get("objective"):
+            objs.append((w + ".objective", a["objective"]))
+        if a.get("after"):
+            act(a["after"], w + ".after")
+
+    objs = [(f"objectives[{i}]", o) for i, o in enumerate(d.get("objectives", []))]
+    for i, e in enumerate(d.get("entities", [])):
+        entity(e, f"entities[{i}]")
+    act(d.get("intro"), "intro")
+    # primo giro: azioni e ondate possono creare gruppi e bersagli usati dagli obiettivi
+    for w, o in objs:  # la lista cresce con gli obiettivi annidati nelle azioni
+        for k in ("onStart", "onDone", "onFail", "onPoint"):
+            act(o.get(k), f"{w}.{k}")
+        for j, v in enumerate(o.get("waves", [])):
+            wave(v, f"{w}.waves[{j}]")
+        if o.get("id"):
+            obj_ids.add(o["id"])
+    if d.get("image") and not re.match(r"^[\w-]+$", d["image"]):
+        err.append("image: solo il nome della tavola in assets/img, senza estensione")
     for i, p in enumerate(d.get("pickups", [])):
         pos_ok(p.get("at"), f"pickups[{i}].at")
         if p.get("id"):
@@ -177,18 +253,51 @@ def validate(folder, known=None, cycle=None):
             warn.append(f"pickups[{i}]: item '{p.get('item')}' non è un'arma (ok solo se quest)")
     if not d.get("objectives"):
         err.append("nessun obiettivo")
-    for i, o in enumerate(d.get("objectives", [])):
-        w = f"objectives[{i}]"
+    script = ""
+    if d.get("script"):
+        sp = os.path.join(MROOT, folder, os.path.basename(d["script"]))
+        if os.path.isfile(sp):
+            script = open(sp, encoding="utf-8").read()
+        else:
+            err.append(f"script '{d['script']}' non trovato")
+    for w, o in objs:
         if o.get("type") not in OBJ:
             err.append(f"{w}: type non valido")
             continue
         t = o["type"]
+        for r in o.get("requires", []):
+            if r not in obj_ids:
+                err.append(f"{w}: requires '{r}' non è l'id di un obiettivo")
+        if t in ("hack", "plant", "capture") and not (o.get("at") or o.get("points")):
+            err.append(f"{w}: {t} richiede at oppure points")
+        if t in ("hack", "plant", "capture", "defend", "recruit"):
+            for j, v in enumerate(o.get("points", []) + ([o["at"]] if o.get("at") else [])):
+                pos_ok(v, f"{w}.punto[{j}]")
+        if o.get("opens") and o["opens"] not in zones:
+            err.append(f"{w}: opens '{o['opens']}' non è l'id di uno stampo")
+        if t == "defend" and not (o.get("seconds") and (o.get("at") or o.get("target"))):
+            err.append(f"{w}: defend richiede seconds e (at o target)")
+        if t == "tail":
+            if o.get("target") not in ids or not o.get("route"):
+                err.append(f"{w}: tail richiede target esistente e route")
+            for j, v in enumerate(o.get("route", [])):
+                pos_ok(v, f"{w}.route[{j}]")
+        if t == "collect":
+            for it in o.get("items", []) or [None]:
+                if it not in pk_ids:
+                    err.append(f"{w}: item '{it}' non corrisponde a un pickup con id")
+        if t == "recruit" and not o.get("count"):
+            err.append(f"{w}: recruit richiede count")
+        if t == "quick" and not o.get("seconds"):
+            err.append(f"{w}: quick richiede seconds")
+        if t in CONSTRAINTS and not o.get("optional"):
+            warn.append(f"{w}: vincolo {t} obbligatorio, chi lo viola perde la missione")
         if t in ("kill", "persuade", "destroy", "escort", "board") and o.get("target") and o["target"] not in ids:
             err.append(f"{w}: target '{o['target']}' non esiste tra le entities")
         if t == "board" and not o.get("target"):
             err.append(f"{w}: board richiede target (id del veicolo)")
         if t == "board" and o.get("target"):
-            tg = next((e for e in d.get("entities", []) if e.get("id") == o["target"]), None)
+            tg = next((e for e in ents if e.get("id") == o["target"]), None)
             if not tg or tg.get("kind") != "vehicle":
                 err.append(f"{w}: board richiede un'entità vehicle come target")
         if o.get("group") and "group:" + o["group"] not in ids:
@@ -202,10 +311,10 @@ def validate(folder, known=None, cycle=None):
         if t == "eliminate" and not (o.get("group") or o.get("faction")):
             warn.append(f"{w}: eliminate senza faction/group = fazione corp")
         if t == "persuade":
-            tg = next((e for e in d.get("entities", []) if e.get("id") == o.get("target")), None)
+            tg = next((e for e in ents if e.get("id") == o.get("target")), None)
             if tg and tg.get("kind") == "vip" and not tg.get("persuadable"):
                 err.append(f"{w}: il vip va marcato persuadable:true")
-    if not any(o.get("type") == "reach" for o in d.get("objectives", [])):
+    if "reach" not in script and not any(o.get("type") == "reach" for _, o in objs):
         warn.append("nessun obiettivo reach (estrazione)")
     return err, warn
 

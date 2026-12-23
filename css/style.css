@@ -517,7 +517,7 @@ body.tpause .hud-pause { display: block; }
 .tr-speed:hover span, .tr-speed:hover b { color: var(--amber); }
 body.tpause #vignette { box-shadow: inset 0 0 0 3px rgba(255, 210, 77, 0.55), inset 0 0 120px rgba(255, 210, 77, 0.12); }
 @keyframes blink { 50% { opacity: 0.55; } }
-.hud-hurt { position: absolute; inset: 0; pointer-events: none !important; opacity: 0; transition: opacity 0.25s; background: radial-gradient(ellipse at center, transparent 48%, rgba(200, 10, 30, 0.45) 100%); } /* taste-skill-ignore */
+.hud-hurt { position: absolute; inset: 0; pointer-events: none !important; opacity: 0; transition: opacity 0.25s; background: radial-gradient(ellipse at center, transparent 58%, rgba(200, 10, 30, 0.3) 100%); } /* taste-skill-ignore */
 .agent-card.holst .wslot.cur { box-shadow: inset 0 0 0 1px rgba(120, 140, 160, 0.4); background: rgba(120, 140, 160, 0.14); color: var(--muted); }
 
 /* ============================================================
@@ -534,4 +534,69 @@ body.tpause #vignette { box-shadow: inset 0 0 0 3px rgba(255, 210, 77, 0.55), in
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
   .title-screen > * { animation: none; }
+}
+
+/* ============================================================
+   RADIO, BIVI, SFONDI ILLUSTRATI
+   ============================================================ */
+.hud-comm { position: absolute; left: 12px; bottom: 196px; width: 348px; display: flex; gap: 12px; align-items: stretch; padding: 9px; cursor: pointer; background: rgba(7, 14, 24, 0.94); box-shadow: inset 0 0 0 1px var(--cyan-line); clip-path: polygon(0 10px, 10px 0, 100% 0, 100% calc(100% - 10px), calc(100% - 10px) 100%, 0 100%); opacity: 0; transform: translateX(-24px); transition: opacity 0.2s, transform 0.2s; pointer-events: none !important; }
+.hud-comm.on { opacity: 1; transform: none; pointer-events: auto !important; }
+.cm-face { width: 78px; height: 78px; flex: 0 0 auto; align-self: flex-start; box-shadow: 0 0 0 1px var(--cyan-line); }
+.cm-face.big { width: 128px; height: 128px; }
+.cm-body { min-width: 0; padding: 1px 6px 2px 0; }
+.cm-who { display: block; font: 700 11px var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--cyan); margin-bottom: 4px; }
+.cm-txt { margin: 0; font-size: 14px; line-height: 1.42; color: var(--ink); }
+.hud-comm.warn .cm-who { color: var(--amber); } .hud-comm.bad .cm-who { color: var(--red); } .hud-comm.good .cm-who { color: var(--green); }
+.hud-comm.bad { box-shadow: inset 0 0 0 1px rgba(255, 77, 90, 0.5); }
+
+.overlay.choice { background: rgba(2, 5, 10, 0.72); cursor: default; }
+.choice-box { width: min(760px, 92vw); padding: 26px 28px; }
+.choice-box header { display: flex; gap: 20px; margin-bottom: 20px; }
+.choice-box h2 { margin: 2px 0 8px; font-size: 22px; letter-spacing: 0.06em; }
+.choice-box p { margin: 0; line-height: 1.55; color: #c3d3e4; font-size: 15px; }
+.choice-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.choice-opt { text-align: left; font: inherit; color: var(--ink); border: 0; cursor: pointer; padding: 16px 18px; background: rgba(55, 225, 255, 0.07); box-shadow: inset 0 0 0 1px var(--cyan-line); display: flex; flex-direction: column; gap: 6px; transition: background 0.12s, box-shadow 0.12s; }
+.choice-opt b { font-size: 15.5px; color: var(--cyan-hi); } .choice-opt span { font-size: 13px; line-height: 1.45; color: var(--muted); }
+.choice-opt:hover, .choice-opt:focus-visible { background: rgba(55, 225, 255, 0.18); box-shadow: inset 0 0 0 1px var(--cyan); }
+
+/* menu con citta' viva sullo sfondo */
+.screen.title, .screen.options, .screen.credits { background: linear-gradient(90deg, rgba(3, 6, 11, 0.92) 0%, rgba(3, 6, 11, 0.72) 32%, rgba(3, 6, 11, 0.12) 68%, rgba(3, 6, 11, 0.35) 100%); }
+.screen.title .title-screen { margin: auto auto auto clamp(28px, 8vw, 140px); align-items: flex-start; text-align: left; }
+.screen.title .logo { align-items: flex-start; letter-spacing: 0.2em; }
+.screen.title .title-screen .tag { width: auto; letter-spacing: 0.08em; text-transform: none; font-size: 16px; color: #c3d3e4; }
+.screen.title .title-screen .tag::before, .screen.title .title-screen .tag::after { display: none; }
+.screen.title .menu .btn.link { text-align: left; padding-left: 2px; }
+.screen.options .options .panel, .screen.credits .options .panel { margin-left: clamp(28px, 8vw, 140px); }
+#game { transition: opacity 0.12s linear; }
+
+/* tavole e ritratti */
+.art { background: center 40% / cover no-repeat #060c15; flex: 0 0 auto; }
+.info-art { height: 190px; margin: -22px -22px 18px; -webkit-mask-image: linear-gradient(#000 62%, transparent); mask-image: linear-gradient(#000 62%, transparent); }
+.screen.briefing, .screen.debrief { isolation: isolate; }
+.brief-art { position: absolute; inset: 0; z-index: -1; opacity: 0.62; -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.35), #000 70%); mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.35), #000 70%); }
+.briefing, .debrief { position: relative; }
+.face { width: 46px; height: 46px; flex: 0 0 auto; box-shadow: 0 0 0 1px var(--cyan-line); }
+.squad-row { align-items: center; }
+.squad-row b { flex: 1; }
+.tab { display: flex; align-items: center; gap: 12px; padding: 7px 20px 7px 8px; font-size: 14px; }
+.tab .face { width: 40px; height: 40px; }
+.tab.dead .face, .squad-row.dead .face { filter: grayscale(1); }
+.agent-head .portrait-lg { width: 112px; height: 112px; }
+.agent-head h4 { font-size: 21px; }
+ul.objs li.more { color: var(--muted); font-style: italic; }
+.debrief ul.objs { margin: 12px 0 0; }
+.debrief ul.objs li.done::before { content: '✓'; color: var(--green); }
+.debrief ul.objs li.no { color: var(--muted); } .debrief ul.objs li.no::before { content: '✕'; color: var(--red); }
+.epilogue { max-width: 62ch; text-align: center; line-height: 1.65; font-size: 16px; color: var(--ink); margin: 0 20px; }
+.hud-agents .portrait { width: 50px; height: 50px; }
+.screen.debrief .brief-art { opacity: 0.4; }
+#loading { background: linear-gradient(rgba(4, 7, 13, 0.55), rgba(4, 7, 13, 0.92)), url('../assets/img/key.webp') center 30% / cover; }
+.screen > .debrief { width: 100%; }
+/* schermi stretti: le carte degli agenti lasciano spazio alla minimappa */
+@media (max-width: 1480px) {
+  .hud-agents { left: 12px; transform: none; max-width: calc(100vw - 244px); }
+}
+@media (max-width: 1240px) {
+  .hud-agents .agent-card { width: 178px; }
+  .hud-agents .agent-card .ag-name { font-size: 11px; }
 }

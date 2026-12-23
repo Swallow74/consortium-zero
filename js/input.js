@@ -38,6 +38,7 @@ export class Input {
     if (this.mid) {
       const dx = p.x - this.mid.x, dy = p.y - this.mid.y;
       this.mid = p;
+      if (this.r.panPixels) { if (e.shiftKey || e.altKey) this.r.rotate(-dx * 0.006, false); else this.r.panPixels(dx, dy); return; }
       const S = this.r.S / this.r.dpr;
       const wx = (dx / (48 * S) + dy / (24 * S)) / 2, wy = (dy / (24 * S) - dx / (48 * S)) / 2;
       this.r.camT = null;
@@ -55,13 +56,30 @@ export class Input {
     const pk = this.r.pick(p.x, p.y);
     let mode = 'move';
     const sel = this.selected();
+    const g = this.game;
+    if (this.throwing) { // bersaglio della granata
+      const w = pk.world, ok = sel.some((a) => Math.hypot(a.x - w.x, a.y - w.y) <= WEAPONS.grenade.range && g.map.los(a.x, a.y, w.x, w.y));
+      g.aimThrow = { x: w.x, y: w.y, ok }; this.r.hover = null; this.r.cursor = 'attack';
+      return;
+    }
+    g.aimThrow = null;
     this.r.hover = pk.unit || pk.vehicle || null;
     if (pk.unit && pk.unit.kind !== 'agent' && pk.unit.faction !== 0) {
       mode = 'attack';
       if (sel.some((a) => a.wdef()?.type === 'persuade') && pk.unit.persuadable && !sel.some((a) => OFFENSIVE.has(a.wdef()?.type))) mode = 'persuade';
       else if (sel.some((a) => a.wdef()?.type === 'persuade') && pk.unit.persuadable && pk.unit.faction === 3) mode = 'persuade';
     } else if (pk.vehicle) mode = pk.vehicle.hostile ? 'attack' : 'enter';
+    else if (g.mission.markers().some((m) => m.kind === 'zone' && m.r < 2.5 && Math.hypot(m.x - pk.world.x, m.y - pk.world.y) < 1)) mode = 'use';
     this.r.cursor = mode;
+  }
+
+  /** Prepara il lancio: il clic successivo tira la granata, Esc o clic destro annullano. */
+  armThrow() {
+    const has = this.selected().some((a) => a.weapons.some((w) => w.id === 'grenade' && w.ammo > 0));
+    if (!has && !this.throwing) { this.app.hud?.flash('Nessuna granata'); return; }
+    this.throwing = has && !this.throwing;
+    if (this.throwing) this.app.hud?.flash('Granata: scegli il punto');
+    if (this.game) this.updateCursor(this.r.mouse);
   }
 
   onDown(e) {
@@ -104,6 +122,11 @@ export class Input {
     const g = this.game;
     const pk = this.r.pick(p.x, p.y);
     const sel = this.selected();
+    if (this.throwing) {
+      g.orderThrow(sel, pk.world.x, pk.world.y);
+      this.throwing = false; g.aimThrow = null;
+      return;
+    }
     if (pk.unit && pk.unit.kind === 'agent') {
       const now = performance.now();
       if (!shift && this.lastAgentClick?.u === pk.unit && now - this.lastAgentClick.t < 350) { this.r.centerOn(pk.unit.x, pk.unit.y); this.lastAgentClick = null; return; }
@@ -142,6 +165,7 @@ export class Input {
 
   rightClick(p) {
     const g = this.game;
+    if (this.throwing) { this.throwing = false; g.aimThrow = null; return; }
     const sel = this.selected();
     if (!sel.length) return;
     const pk = this.r.pick(p.x, p.y);
@@ -187,6 +211,7 @@ export class Input {
     const g = this.game;
     const sel = this.selected();
     const code = e.code;
+    if (code === 'Escape' && this.throwing) { this.throwing = false; g.aimThrow = null; return; }
     if (code === 'Escape') { this.app.toggleMenu(); e.preventDefault(); return; }
     if (code === 'Space' || code === 'KeyP') { this.app.togglePause(); e.preventDefault(); return; }
     if (this.app.menuOpen()) return;
@@ -212,6 +237,7 @@ export class Input {
       }
       play('click');
     } else if (code === 'KeyR') { for (const a of sel) g.useMedikit(a); }
+    else if (code === 'KeyT') this.armThrow();
     else if (code === 'KeyB') { for (const a of sel) g.plantBomb(a); }
     else if (code === 'KeyX') { g.orderStop(sel); this.app.hud?.flash('STOP'); }
     else if (code === 'KeyZ') { const h = g.toggleHolster(sel); if (h !== undefined) this.app.hud?.flash(h ? 'Armi rinfoderate' : 'Armi in pugno'); }
@@ -234,6 +260,8 @@ export class Input {
     } else if (code === 'KeyF') { this.app.settings.follow = !this.app.settings.follow; this.app.hud?.flash(this.app.settings.follow ? 'Camera: segui squadra' : 'Camera libera'); }
     else if (code === 'Equal' || code === 'NumpadAdd') this.r.setZoom(this.r.zoomIdx + 1);
     else if (code === 'Minus' || code === 'NumpadSubtract') this.r.setZoom(this.r.zoomIdx - 1);
+    else if (code === 'Comma') this.r.rotate?.(Math.PI / 4);
+    else if (code === 'Period') this.r.rotate?.(-Math.PI / 4);
     else if (code === 'BracketLeft') this.app.setSpeed(Math.max(0.5, this.app.speed - 0.5));
     else if (code === 'BracketRight') this.app.setSpeed(Math.min(3, this.app.speed + 0.5));
     else if (code === 'F1' || code === 'KeyH') { this.app.toggleHelp(); e.preventDefault(); }

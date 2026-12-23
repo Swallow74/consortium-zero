@@ -1,8 +1,8 @@
 import { el, fmtTime, clamp } from './util.js';
 import { WEAPONS, OFFENSIVE, MODS, SCORING } from './data.js';
 import { T } from './map.js';
-import { play } from './audio.js';
-import { drawAgentPortrait } from './portrait.js';
+import { play, speak, hush } from './audio.js';
+import { drawPortrait } from './portrait.js';
 
 const IPA = [['a', 'ADR', 'Adrenalina: velocita e cadenza'], ['p', 'PER', 'Percezione: reattivita e portata'], ['i', 'INT', 'Intelligenza: precisione e comportamenti sensati']];
 
@@ -36,6 +36,12 @@ export class Hud {
     this.pauseTag = el('div', { class: 'hud-pause' }, 'PAUSA TATTICA — impartisci gli ordini, Spazio per riprendere');
     this.hurtEl = el('div', { class: 'hud-hurt' });
     this.gloss = this.makeGlossary();
+    // radio: ritratto, nome e battuta in coda
+    this.commFace = el('canvas', { width: 160, height: 160, class: 'cm-face' });
+    this.commWho = el('b', { class: 'cm-who' });
+    this.commTxt = el('p', { class: 'cm-txt' });
+    this.commBox = el('div', { class: 'hud-comm', title: 'Clic per passare alla battuta successiva', onclick: () => { this.commUntil = 0; hush(); } }, this.commFace, el('div', { class: 'cm-body' }, this.commWho, this.commTxt));
+    r.append(this.commBox);
     r.append(this.hurtEl, this.objBox, this.topRight, this.toasts, this.agentsBox, this.miniWrap, this.flashEl, this.tip, this.pauseTag, this.gloss);
     this.mctx = this.mini.getContext('2d');
     this.mini.addEventListener('mousedown', (e) => { if (e.button === 2) this.miniOrder(e); else this.miniClick(e); });
@@ -63,6 +69,9 @@ export class Hud {
       ['VELOCIT\u00c0', 'clicca il pannello: 1x \u2192 1.5x \u2192 2x \u2192 3x \u2192 0.5x; Spazio = pausa tattica'],
       ['Obiettivi', '\u25c6 in corso \u00b7 \u2714 completato \u00b7 \u2716 fallito \u00b7 (bonus) facoltativo'],
       ['Minimappa', 'riquadro bianco = visuale; anello giallo pulsante = obiettivo'],
+      ['Ripari', 'chi sta fermo dietro fioriere, casse e chioschi schiva metà dei colpi; le granate (T) lo stanano'],
+      ['Radio nemica', 'chi ti scopre chiama rinforzi dopo un paio di secondi: eliminalo prima e l’allarme non parte'],
+      ['Testimoni', 'un civile al telefono dopo una sparatoria sta chiamando la polizia'],
       ['F1 / H', 'lista completa dei comandi'],
     ];
     const body = el('div', { class: 'gl-body' }, rows.map(([k, v]) => el('div', { class: 'gl-row' }, el('b', {}, k), el('span', {}, v)))); // taste-skill-ignore
@@ -78,6 +87,7 @@ export class Hud {
     this.game = game;
     this.r = renderer;
     this.msgSeen = 0;
+    this.commI = 0; this.commUntil = 0; this.commBox.classList.remove('on'); hush();
     this.toasts.innerHTML = '';
     this.agentsBox.innerHTML = '';
     this.cards = [];
@@ -104,7 +114,7 @@ export class Hud {
 
   makeCard(a, idx) {
     const g = this.game;
-    const portrait = el('canvas', { width: 64, height: 64, class: 'portrait' });
+    const portrait = el('canvas', { width: 128, height: 128, class: 'portrait' });
     this.drawPortrait(portrait.getContext('2d'), a);
     const hpFill = el('div', { class: 'hp-fill' });
     const hpTxt = el('span', { class: 'hp-txt' });
@@ -151,6 +161,7 @@ export class Hud {
     const w = WEAPONS[a.weapons[i].id];
     if (w.type === 'medikit') { g.useMedikit(a); return; }
     if (w.type === 'bomb') { g.plantBomb(a); return; }
+    if (w.type === 'throw') { this.app.input?.armThrow(); return; }
     // riclick sull'arma attiva: la rimette via (equivalente al tasto Z)
     if (!a.holstered && a.cur === i) {
       const h = g.toggleHolster([...g.sel]);
@@ -168,7 +179,7 @@ export class Hud {
   }
 
   drawPortrait(c, a) {
-    drawAgentPortrait(c, a.name);
+    drawPortrait(c, a.name);
   }
 
   miniClick(e) {
@@ -199,14 +210,15 @@ export class Hud {
     const r = this.r, h = r.hover, g = this.game;
     if (!h || !h.alive || !r.mouse.inside) { this.tip.classList.add('hidden'); return; }
     const fac = h.kind === 'vehicle' ? (h.hostile ? 'Ostile' : h.dispatch || h.type === 'police' ? 'Polizia' : h.player ? 'Sindacato' : 'Civile') : h.persuaded && h.kind !== 'agent' ? 'Persuaso' : { 0: 'Sindacato', 1: 'Corporazione', 2: 'Polizia', 3: 'Civile' }[h.faction];
-    const name = h.kind === 'vehicle' ? { car: 'Auto', van: 'Furgone', armored: 'Blindato', police: 'Volante' }[h.type] : h.name;
+    const name = h.kind === 'vehicle' ? { car: 'Auto', van: 'Furgone', armored: 'Blindato', police: 'Volante', gunship: 'Cannoniera', bus: 'Autobus', truck: 'Autocarro' }[h.type] : h.name;
     let st = '';
     if (h.kind !== 'vehicle') {
       const w = h.wdef?.();
       const ws = h.weapons.filter((x) => OFFENSIVE.has(WEAPONS[x.id]?.type)).map((x) => WEAPONS[x.id].abbr).join(' ');
       const ai = h.ai?.state;
-      const mood = h.faction === 3 ? (h.panic > 0 ? 'in preda al panico' : '') : h.kind === 'agent' ? (h.holstered ? 'armi rinfoderate' : '') : { idle: 'tranquillo', suspicious: 'sospettoso', alert: 'in allerta', combat: 'in combattimento', cover: 'al riparo', retreat: 'in ritirata', warn: "intima l'alt" }[ai] || '';
-      st = `${ws ? `<span>Armi: <b>${ws}</b></span>` : ''}${mood ? `<span>${mood}</span>` : ''}${h.persuadable && h.faction !== 0 ? `<span>Persuasione: ${h.persuadeCost}</span>` : h.faction !== 0 && h.kind !== 'agent' ? '<span>Immune alla persuasione</span>' : ''}`;
+      const mood = h.faction === 3 ? (h.panic > 0 ? 'in preda al panico' : h.vipMark && h.act === 'phone' ? 'chiama la polizia!' : { sit: 'si riposa', phone: 'al telefono', work: 'compra qualcosa' }[h.act] || '') : h.kind === 'agent' ? (h.holstered ? 'armi rinfoderate' : '') : { idle: 'tranquillo', suspicious: 'sospettoso', alert: 'in allerta', combat: 'in combattimento', cover: 'al riparo', retreat: 'in ritirata', warn: "intima l'alt" }[ai] || '';
+      const role = h.ai?.state === 'combat' && { suppress: 'fuoco di copertura', flankL: 'aggira', flankR: 'aggira', assault: 'assalto', overwatch: 'tiratore' }[h.ai.role];
+      st = `${ws ? `<span>Armi: <b>${ws}</b></span>` : ''}${mood ? `<span>${mood}${role ? ' · ' + role : ''}</span>` : ''}${h.radio ? '<span class="bad">chiamata radio in corso</span>' : ''}${h.persuadable && h.faction !== 0 ? `<span>Persuasione: ${h.persuadeCost}</span>` : h.faction !== 0 && h.kind !== 'agent' ? '<span>Immune alla persuasione</span>' : ''}`;
     }
     const f = clamp(h.hp / h.maxHp, 0, 1);
     this.tip.innerHTML = `<b class="f${h.faction}">${name}</b><em>${fac}</em><div class="tip-hp"><i style="width:${f * 100}%"></i></div>${st}`;
@@ -220,7 +232,7 @@ export class Hud {
     c.width = m.w; c.height = m.h;
     const x = c.getContext('2d');
     const img = x.createImageData(m.w, m.h);
-    const col = { [T.PAVE]: [48, 56, 76], [T.ROAD]: [24, 26, 34], [T.GRASS]: [30, 72, 52], [T.WATER]: [14, 52, 84], [T.PLAZA]: [70, 78, 104], [T.PAD]: [60, 200, 230], [T.FENCE]: [90, 96, 120], [T.GATE]: [180, 70, 80], [T.TREE]: [26, 100, 60] };
+    const col = { [T.PAVE]: [48, 56, 76], [T.ROAD]: [24, 26, 34], [T.GRASS]: [30, 72, 52], [T.WATER]: [14, 52, 84], [T.PLAZA]: [70, 78, 104], [T.PAD]: [60, 200, 230], [T.FENCE]: [90, 96, 120], [T.GATE]: [180, 70, 80], [T.TREE]: [26, 100, 60], [T.PROP]: [104, 112, 138] };
     for (let i = 0; i < m.w * m.h; i++) {
       let c3 = col[m.kind[i]];
       if (m.kind[i] === T.BLDG) { const L = m.bh[i]; const b = 70 + L * 12; c3 = [b * 0.7, b * 0.75, b]; }
@@ -253,7 +265,7 @@ export class Hud {
         c.ipaEls[k].fill.style.height = a.ipa[k].e + '%';
         c.ipaEls[k].tgt.style.bottom = a.ipa[k].t + '%';
       }
-      c.state.textContent = !a.alive ? '' : a.vehicle ? 'IN VEICOLO' : a.order ? { move: 'IN MOVIMENTO', attack: 'ATTACCO', persuade: 'PERSUADE', enter: 'SALE', fire: 'FUOCO', hold: 'FERMO' }[a.order.type] : (a.autoT?.alive ? 'INGAGGIO' : a.followM ? 'SEGUE IL GRUPPO' : a.holstered ? 'ARMI RINFODERATE' : '');
+      c.state.textContent = !a.alive ? '' : a.vehicle ? 'IN VEICOLO' : a.order ? { move: 'IN MOVIMENTO', attack: 'ATTACCO', persuade: 'PERSUADE', enter: 'SALE', fire: 'FUOCO', hold: 'FERMO', throw: 'GRANATA' }[a.order.type] : (a.hacking ? 'AL LAVORO' : a.autoT?.alive ? (a.inCover ? 'INGAGGIO · RIPARO' : 'INGAGGIO') : a.inCover && g.hot > 0 ? 'AL RIPARO' : a.followM ? 'SEGUE IL GRUPPO' : a.holstered ? 'ARMI RINFODERATE' : '');
       c.card.classList.toggle('hurt', a.alive && a.hurt > 0);
       c.card.classList.toggle('holst', !!a.holstered);
       for (let i = 0; i < 8; i++) {
@@ -262,7 +274,7 @@ export class Hud {
         const d = WEAPONS[w.id];
         const off = OFFENSIVE.has(d.type);
         const cur = a.cur === i;
-        const key = w.id + (off || d.type === 'medikit' || d.type === 'bomb' ? ':' + w.ammo : '') + (cur ? '*' : '') + (w.ammo <= 0 && d.ammo ? 'x' : '') + (a.holstered ? 'h' : '');
+        const key = w.id + (off || d.type === 'medikit' || d.type === 'bomb' || d.type === 'throw' ? ':' + w.ammo : '') + (cur ? '*' : '') + (w.ammo <= 0 && d.ammo ? 'x' : '') + (a.holstered ? 'h' : '');
         if (s.dataset.k !== key) {
           s.dataset.k = key;
           s.className = 'wslot' + (cur ? ' cur' : '') + (w.ammo <= 0 && d.ammo ? ' empty-ammo' : '') + (d.type === 'persuade' ? ' prs' : '') + (d.type === 'passive' ? ' passive' : '');
@@ -273,7 +285,7 @@ export class Hud {
     }
     // obiettivi
     const ms = g.mission;
-    const objHtml = ms.objectives.map((o) => {
+    const objHtml = ms.objectives.filter((o) => !o.waiting).map((o) => {
       const cls = o.done ? 'done' : o.failed ? 'fail' : o.active === false ? 'wait' : '';
       return `<li class="${cls}${o.def.optional ? ' opt' : ''}"><span class="chk">${o.done ? '✔' : o.failed ? '✖' : '◆'}</span> ${o.def.text || o.def.type}${o.progress ? ` <em>${o.progress}</em>` : ''}${o.def.optional ? ' <small>(bonus)</small>' : ''}</li>`; // taste-skill-ignore
     }).join('');
@@ -301,7 +313,23 @@ export class Hud {
       <div class="tr-row tr-speed" title="Clicca per cambiare velocità ([ e ] sulla tastiera)"><span>VELOCITÀ</span><b>${this.app.paused() ? 'PAUSA' : this.app.speed + 'x'}</b></div>`;
     // toast
     for (const m of g.messages) if (m.id > this.msgSeen) { this.addToast(m); this.msgSeen = m.id; }
+    this.updateComms();
     this.drawMini();
+  }
+
+  /** Una battuta radio alla volta; dura quanto la voce, altrimenti quanto serve a leggerla. */
+  updateComms() {
+    const g = this.game, now = performance.now();
+    if (now < this.commUntil) return;
+    const c = g.comms[this.commI];
+    if (!c) { this.commBox.classList.remove('on'); return; }
+    this.commI++;
+    this.commWho.textContent = c.who; this.commTxt.textContent = c.text;
+    this.commBox.className = `hud-comm on ${c.kind || 'info'}`;
+    drawPortrait(this.commFace.getContext('2d'), c.who);
+    this.commUntil = now + 1500 + c.text.length * 52;
+    play('radio');
+    speak(c.who, c.text).then((d) => { if (d) this.commUntil = now + d * 1000 + 450; });
   }
 
   addToast(m) {
@@ -337,7 +365,7 @@ export class Hud {
       c.globalAlpha = 1;
     }
     // riquadro camera
-    const r = this.r, cw = r.cv.width, ch = r.cv.height;
+    const r = this.r, cw = r.size?.w ?? r.cv.width, ch = r.size?.h ?? r.cv.height;
     const pts = [r.s2w(0, 0), r.s2w(cw, 0), r.s2w(cw, ch), r.s2w(0, ch)];
     c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 1;
     c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(p.x * sx, p.y * sy) : c.moveTo(p.x * sx, p.y * sy))); c.closePath(); c.stroke();

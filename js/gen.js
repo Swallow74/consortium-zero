@@ -320,3 +320,64 @@ export function generateCity(o = {}) {
   }
   return { ascii: g.map((row) => row.join('')), anchors };
 }
+
+/**
+ * Stampi: strutture disegnate a mano (recinti, laboratori, posti di blocco) impresse sulla citta' generata.
+ * stamps: [{ id, near:'ne', rows:['FFGFF', ...], legend:{ A:'nome_ancora' } }]
+ * Le lettere in legend diventano ancore su pavimento; lo spazio lascia la mappa com'e'. Le strade non si toccano mai.
+ */
+export function applyStamps(ascii, anchors, stamps, seed = 1) {
+  const g = ascii.map((r) => [...r]);
+  const H = g.length, W = g[0].length;
+  const zones = {};
+  const solid = (c) => (c >= '1' && c <= '9') || c === '#' || c === 'T';
+  for (const st of stamps) {
+    const rows = st.rows, h = rows.length, w = Math.max(...rows.map((r) => r.length));
+    const c = Array.isArray(st.near) ? st.near : anchors[st.near || 'center'] || [W >> 1, H >> 1];
+    const sp = anchors.spawn;
+    let best = null, bs = 1e9;
+    for (let y = 1; y + h < H - 1; y++) for (let x = 1; x + w < W - 1; x++) {
+      let s = Math.hypot(x + w / 2 - c[0], y + h / 2 - c[1]);
+      if (s >= bs) continue;
+      if (st.near !== 'spawn' && sp && sp[0] >= x - 5 && sp[0] < x + w + 5 && sp[1] >= y - 5 && sp[1] < y + h + 5) continue;
+      if (Object.values(zones).some((z) => x < z.x1 + 2 && x + w > z.x0 - 2 && y < z.y1 + 2 && y + h > z.y0 - 2)) continue;
+      for (let j = 0; j < h && s < bs; j++) for (let i = 0; i < w; i++) {
+        const q = g[y + j][x + i];
+        if (isRoadCh(q)) s += 25; else if (q === '~') s += 6;
+      }
+      if (s < bs) { bs = s; best = [x, y]; }
+    }
+    if (!best) { console.warn('stampo senza spazio', st.id); continue; }
+    const [X, Y] = best;
+    // anello percorribile attorno alla struttura
+    for (let j = -1; j <= h; j++) for (let i = -1; i <= w; i++) if ((j < 0 || i < 0 || j === h || i === w) && solid(g[Y + j]?.[X + i] ?? 'X')) g[Y + j][X + i] = '.';
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      let ch = rows[j][i] ?? ' ';
+      if (ch === ' ' || isRoadCh(g[Y + j][X + i])) continue;
+      const nm = st.legend?.[ch];
+      if (nm) { anchors[nm] = [X + i, Y + j]; ch = '.'; }
+      g[Y + j][X + i] = ch;
+    }
+    if (st.id) { zones[st.id] = { x0: X, y0: Y, x1: X + w, y1: Y + h }; anchors[st.id] ||= [X + (w >> 1), Y + h]; }
+    // varco verso la strada: dall'anello si scava il cammino piu' corto tra gli edifici
+    const D = new Map(), P = new Map(), q = [];
+    for (let i = -1; i <= w; i++) for (const j of [-1, h]) { const k = (Y + j) * W + X + i; D.set(k, 0); q.push(k); }
+    for (let j = 0; j < h; j++) for (const i of [-1, w]) { const k = (Y + j) * W + X + i; D.set(k, 0); q.push(k); }
+    let goal = -1;
+    while (q.length) {
+      let bi = 0; for (let i = 1; i < q.length; i++) if (D.get(q[i]) < D.get(q[bi])) bi = i;
+      const k = q.splice(bi, 1)[0], x = k % W, y = (k / W) | 0;
+      if (isRoadCh(g[y][x])) { goal = k; break; }
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const nx = x + dx, ny = y + dy, ch = g[ny]?.[nx];
+        if (ch === undefined || ch === '~' || ch === 'F' || (nx >= X && nx < X + w && ny >= Y && ny < Y + h)) continue;
+        const n = ny * W + nx, d = D.get(k) + (solid(ch) ? 3 : 0.2);
+        if (D.has(n) && D.get(n) <= d) continue;
+        if (!D.has(n)) q.push(n);
+        D.set(n, d); P.set(n, k);
+      }
+    }
+    for (let k = goal; k >= 0 && k !== undefined; k = P.get(k) ?? -1) { const x = k % W, y = (k / W) | 0; if (solid(g[y][x])) g[y][x] = '.'; }
+  }
+  return { ascii: g.map((r) => r.join('')), zones };
+}

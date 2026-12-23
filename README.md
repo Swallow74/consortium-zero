@@ -1,16 +1,15 @@
 # Consortium Zero
 
-Gioco tattico isometrico in sola tecnologia web, ispirato a *Syndicate* di Bullfrog (HTML5 Canvas 2D + ES modules + WebAudio). Nessuna dipendenza, nessuna build, nessun asset esterno: grafica e audio sono procedurali e originali (nessun materiale di Bullfrog/EA/FreeSynd).
-Lavori automatici (agenzie AI): iniziare da `AGENTS.md`; creazione missioni: `docs/MISSIONI_AI.md`.
+Gioco tattico isometrico per browser, ispirato a *Syndicate* di Bullfrog: quattro agenti in cappotto nero, una città viva, una campagna di 14 missioni con bivi e tre finali.
+Motore 3D su WebGL2 (three.js, incluso in `vendor/`), nessuna build e nessun server applicativo: basta un hosting statico o PHP. Nessun materiale di Bullfrog/EA/FreeSynd.
+Lavori automatici (agenti AI): iniziare da `AGENTS.md`; creazione missioni: `docs/MISSIONI_AI.md`.
 
 ## Screenshot
-Ogni zona ha una sua mappa: layout generati diversi (`grid`, `distretti`, `radiale`, `organico`, con fiumi/baie dove previsto) o ASCII disegnate a mano, più tema grafico e meteo propri.
-
-|Fonderie di Voltri — layout distretti (supra-blocchi, viali diagonali), tema industriale, pioggia|Porto Franco — layout organico con fiume, tema tramonto|
+|Menu con la città viva|Zero assoluto (artico)|
 |---|---|
-|![Fonderie di Voltri](screenshots/fonderie-voltri.png)|![Porto Franco](screenshots/porto-franco.png)|
-|Nuova Osaka — layout radiale, tema neon città, nebbia|Zurigo Alta (Torre Nera) — mappa ASCII disegnata a mano|
-|![Nuova Osaka](screenshots/nuova-osaka.png)|![Zurigo Alta](screenshots/zurigo-alta.png)|
+|![Menu](screenshots/menu.jpg)|![Zero assoluto](screenshots/zero-assoluto.jpg)|
+|Oro freddo (deserto)|Briefing|
+|![Oro freddo](screenshots/oro-freddo.jpg)|![Briefing](screenshots/briefing.jpg)|
 
 ## Avvio
 - Locale: `python3 serve.py` → http://localhost:8080
@@ -26,7 +25,15 @@ Polizia: con calore 0 intima "GETTA L'ARMA!" a chi gira armato; se rinfoderi ent
 
 Compagni: gli agenti estraggono le armi da soli se la squadra è attaccata, gli agenti non selezionati senza ordini seguono il gruppo in formazione (si fermano se ingaggiati in combattimento o con ordini in corso), usano il medikit in emergenza, concentrano il fuoco. IPA come nell'originale: ADR = velocità e cadenza, PER = reattività e portata, INT = precisione e comportamenti sensati (fuoco in movimento, medikit, schivata esplosivi). I persuasi seguono il proprio agente in formazione, salgono sui suoi veicoli, raccolgono armi e lo assistono.
 
-Grafica: illuminazione notturna dinamica (lampioni, neon, fari, sirene, spari, esplosioni), meteo per missione (pioggia con lampi, nebbia, sereno), mare e banchina ai bordi, eliporti, animazioni di caduta, torretta sui blindati, audio posizionale stereo. Luci e meteo si disattivano dalle Opzioni.
+Riparo e granate: chi sta fermo dietro casse, barriere, fioriere e chioschi schiva metà dei colpi da quella direzione; `T` + clic lancia una granata, che stana chi è al riparo e sfonda i cancelli. I nemici fanno lo stesso: un coordinatore di squadra assegna i ruoli (fuoco di copertura, aggiramento, assalto, tiratore) e chi vi scopre chiama rinforzi via radio dopo un paio di secondi. Eliminarlo prima interrompe la chiamata.
+
+Armi nascoste (`Z`): fuori dalle aree recintate siete passanti qualunque per le guardie. Dentro, o con un'arma in mano, no.
+
+Città: la folla ha abitudini (passeggia sulle strisce, si siede, compra, telefona), il traffico rispetta i semafori, i robot fattorini consegnano. Durante una sparatoria c'è chi scappa, chi si accuccia e chi chiama la polizia; dopo arrivano curiosi e ambulanze.
+
+Grafica: renderer WebGL2 in `js/gfx/` (luci della città in lightmap dinamica, riflessi sul bagnato, ombre, bloom, pioggia, neve e nebbia, edifici che si aprono davanti alla squadra, risoluzione dinamica). `,` e `.` ruotano la visuale. Senza WebGL2 si ripiega sul vecchio renderer 2D, che si può forzare con `?r=2d`.
+
+Audio: musica a due strati che si incrociano secondo l'intensità, voci sintetiche per briefing, radio, nemici e altoparlanti, effetti generati con WebAudio. Se mancano i file in `assets/audio` il gioco torna al sintetizzatore e ai soli testi.
 
 ## Aggiungere una missione
 Copia una cartella in `missions/` (es. `missions/06-nome/`) con un `mission.json` (e opzionalmente `mission.js`). Le cartelle che iniziano con `_` sono ignorate; `missions/_template` è il modello. Nessuna modifica al codice.
@@ -41,14 +48,25 @@ Copia una cartella in `missions/` (es. `missions/06-nome/`) con un `mission.json
 - `start`: posizione (vedi sotto). Posizioni: `[x,y]`, `{anchor,dx,dy}`, `{rect:[x0,y0,x1,y1]}`, `{random:"pave|plaza|grass|road",near,radius}`.
 - `entities[]`: `kind` = `civilian|scientist|guard|police|enemy|vip|vehicle`; `id`, `count`, `at`+`spread` | `area` | `zone`, `weapons`, `hp`, `speed`, `ai` (1-3), `vision`, `patrol` (`"random"` o lista posizioni), `group`, `tags`, `persuadable`, `persuadeCost`. Veicoli: `type` (car|van|armored|police), `hostile`, `parked`, `route:[posizioni]` (pattuglia: il veicolo insegue i waypoint in ordine, avanzando solo a fine tratta).
 - `pickups[]`: `{item, at, quest, id, label}`.
+- `image`: nome della tavola in `assets/img` (senza estensione), mostrata su mappa e briefing. `crowd`: numero di passanti (default 60).
+- `map.stamps[]`: strutture disegnate a mano sopra la città generata: `{id, near:"ne"|[x,y], rows:[...], legend:{A:"nomeAncora"}}`. Nelle righe valgono i caratteri ASCII più gli arredi `c` cassa, `b` barriera, `r` reattore, `t` terminale, `p` fioriera, `k` chiosco, `s` bancarella; lo spazio lascia la mappa com'era. Le maiuscole in `legend` diventano ancore; `id` è l'ancora dell'ingresso e il nome della zona da aprire.
+- `intro` e, negli obiettivi, `onStart`, `onDone`, `onFail`, `onPoint`: azioni dichiarative `{dialog:[[chi,testo,tipo]], message, weather, lockdown, heat, opens, flag:{k:v}, wave:{message,entities,to}, focus, alarm, objective, after:{t,...}, if:{flag:valore}}`.
 - `waves[]`: `{time | onAlarm | onHeat, entities, message, alert}`.
 - `objectives[]`: `kill`, `persuade`, `eliminate` (faction/group), `reach` (at, radius, `via:[posizioni]` per consegne a tappe in ordine, `all:false` = basta un agente; scatta dopo gli altri obbligatori, `early:true` per esonerarlo), `retrieve` (item, deliver), `destroy`, `escort`, `board` (target=veicolo con id: completato quando un agente sale a bordo; mezzo distrutto = sconfitta), `survive`, `custom`. Opzionali: `optional`, `bonus`, `text`.
 
+- Obiettivi avanzati: `hack` (at/points, seconds, noisy, opens, waves[{at:0-1}]), `plant` (points, fuse, together), `capture` (at, radius, seconds), `defend` (at/target, radius, seconds, grace, waves[{t}]), `tail` (target, route, min, max), `collect` (items, deliver), `recruit` (count, at, radius). Vincoli, di norma `optional` con `bonus`: `stealth`, `clean` (max), `intact`, `quick` (seconds). `requires:[id]` nasconde un obiettivo finché i precedenti non sono compiuti.
+
 ### mission.js (facoltativo)
-`export default { init(ctx), update(ctx,dt), onKill(ctx,vittima,killer), onPersuade, onPickup, onObjective(ctx,obj) }` con `ctx.spawn`, `ctx.say`, `ctx.complete(id)`, `ctx.fail`, `ctx.win`, `ctx.addObjective`, `ctx.alarm`, `ctx.agents()`, `ctx.get(id)`, `ctx.setPath(unit,x,y)`, `ctx.damage(vittima,amt,fonte,tipo)`. Kit narrativo: `ctx.after(sec,fn)` / `ctx.every(sec,fn)` (scheduler), `ctx.dialog([[speaker,text,tone],...],gap)` (tostade a cascata), `ctx.trigger(pos,radius,fn)` (una sola volta all'ingresso in zona), `ctx.faction(u,0)` (defezione: alleato che segue la squadra), `ctx.give(u,arma,munizioni)`, `ctx.heal(u,n)`, `ctx.remove(u)` (scomparsa per dipartite scripted), `ctx.heat(n)`, `ctx.weather('clear|rain|fog')`, `ctx.lockdown(on)` (coprifuoco: polizia permanente, calore a 100), `ctx.focus(x,y)` (carrellata camera). Esempi: `missions/05-torre-nera/mission.js` (ondate al boss), `missions/06-esecuzione/mission.js` (carnefice che insegue l'ostaggio con `escort`+`kill`), `missions/07-corriere/mission.js` (vetrina completa del kit: talpa, coprifuoco, meteo, camera cut).
+`export default { init(ctx), update(ctx,dt), onKill(ctx,vittima,killer), onPersuade, onPickup, onObjective(ctx,obj) }` con `ctx.spawn`, `ctx.say`, `ctx.complete(id)`, `ctx.fail`, `ctx.win`, `ctx.addObjective`, `ctx.alarm`, `ctx.agents()`, `ctx.get(id)`, `ctx.objective(id)`, `ctx.openZone(id)`, `ctx.act(azioni)`, `ctx.choice({who,title,text,options:[{label,desc,fn}]})` (bivio), `ctx.flag(k[,v])` (memoria della campagna, salvata a missione vinta), `ctx.setPath(unit,x,y)`, `ctx.damage(vittima,amt,fonte,tipo)`. Kit narrativo: `ctx.after(sec,fn)` / `ctx.every(sec,fn)` (scheduler), `ctx.dialog([[speaker,text,tone],...],gap)` (tostade a cascata), `ctx.trigger(pos,radius,fn)` (una sola volta all'ingresso in zona), `ctx.faction(u,0)` (defezione: alleato che segue la squadra), `ctx.give(u,arma,munizioni)`, `ctx.heal(u,n)`, `ctx.remove(u)` (scomparsa per dipartite scripted), `ctx.heat(n)`, `ctx.weather('clear|rain|fog')`, `ctx.lockdown(on)` (coprifuoco: polizia permanente, calore a 100), `ctx.focus(x,y)` (carrellata camera). Esempi: `missions/05-torre-nera/mission.js` (ondate al boss), `missions/06-esecuzione/mission.js` (carnefice che insegue l'ostaggio con `escort`+`kill`), `missions/07-corriere/mission.js` (vetrina completa del kit: talpa, coprifuoco, meteo, camera cut).
 
 ## Missioni casuali e agenti AI
 `python3 tools/random_mission.py` crea una missione valida (tipo, tema, difficoltà casuali o scelti; `--after <cartella>` la lega a un checkpoint di campagna); `python3 tools/validate_mission.py` la controlla. Guida completa per agenti AI: `docs/MISSIONI_AI.md`. Punto d'ingresso standard per agenti di coding (regole, mappa del motore, riferimenti): `AGENTS.md`.
 
 ## Struttura
-`js/` motore (render isometrico con cache sprite HiDPI, IA, combattimento, pathfinding A*, missioni, HUD, schermate) · `css/` · `missions/` · `serve.py` · `missions.php`.
+`js/` motore e regole · `js/gfx/` renderer 3D · `css/` · `missions/` · `assets/` modelli, texture, immagini, audio · `vendor/three/` · `tools/assets/` script che rigenerano gli asset · `serve.py` · `missions.php`.
+
+## Riconoscimenti
+- three.js (MIT, `vendor/three/LICENSE`).
+- Personaggi e animazioni: Quaternius (CC0). Materiali fotografici: Poly Haven (CC0). Confini della mappa: Natural Earth (pubblico dominio).
+- Oggetti, veicoli ed edifici: modellati da script in Blender (`tools/assets/build_props.py`).
+- Musica generata con YuE2, voci sintetiche con VoxCPM2, ritratti, tavole e cartelloni con Qwen-Image e Ideogram. Nessuna voce o persona reale.
