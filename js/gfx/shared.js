@@ -133,7 +133,8 @@ export const lin = (hex) => new THREE.Color(hex);
 
 /** Carica json+bin prodotti da tools/assets. */
 export async function loadPack(base) {
-  const [j, b] = await Promise.all([fetch(base + '.json').then((r) => r.json()), fetch(base + '.bin').then((r) => r.arrayBuffer())]);
+  const N = { cache: 'no-cache' }; // json e bin devono essere della stessa versione
+  const [j, b] = await Promise.all([fetch(base + '.json', N).then((r) => r.json()), fetch(base + '.bin', N).then((r) => r.arrayBuffer())]);
   return { j, b };
 }
 export function packGeometry(d, b, skinned) {

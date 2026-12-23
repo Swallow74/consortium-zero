@@ -310,8 +310,8 @@ export class Game {
           if (d >= 0.5 || d < 0.001) continue;
           const push = (0.5 - d) * 0.35;
           const px = (dx / d) * push, py = (dy / d) * push;
-          this.tryMove(a, a.x - px, a.y - py);
-          this.tryMove(b, b.x + px, b.y + py);
+          if (a.act !== 'sit') this.tryMove(a, a.x - px, a.y - py); // chi è seduto non scivola dalla panchina
+          if (b.act !== 'sit') this.tryMove(b, b.x + px, b.y + py);
         }
       }
     }

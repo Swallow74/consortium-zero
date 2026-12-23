@@ -46,12 +46,12 @@ const CHARS = {
   dressF: { f: 'Animated_Woman_nIItLV9nxS', s: { LimeGreen: 1, Red: 4 } },
   casualF: { f: 'Animated_Woman_qJ2gsTUBHL', s: { White: 1, Orange: 2 } },
 };
-const CLIPS = [ // nome, sorgente, loop, posa procedurale
-  ['idle', 'Idle_Neutral', 1], ['idle2', 'Idle', 1], ['walk', 'Walk', 1], ['run', 'Run', 1],
-  ['aim', 'Idle_Gun_Pointing', 1], ['ready', 'Idle_Gun', 1], ['shoot', 'Idle_Gun_Shoot', 1], ['runshoot', 'Run_Shoot', 1],
-  ['back', 'Run_Back', 1], ['left', 'Run_Left', 1], ['right', 'Run_Right', 1],
+const CLIPS = [ // nome, sorgente, loop, posa procedurale, ampiezza della falcata
+  ['idle', 'Idle_Neutral', 1], ['idle2', 'Idle', 1], ['walk', 'Walk', 1, '', 1.25], ['run', 'Run', 1, '', 1.5],
+  ['aim', 'Idle_Gun_Pointing', 1], ['ready', 'Idle_Gun', 1], ['shoot', 'Idle_Gun_Shoot', 1], ['runshoot', 'Run_Shoot', 1, '', 1.5],
+  ['back', 'Run_Back', 1, '', 1.4], ['left', 'Run_Left', 1, '', 1.5], ['right', 'Run_Right', 1, '', 1.5],
   ['death', 'Death', 0], ['hit', 'HitRecieve', 0], ['interact', 'Interact', 0], ['wave', 'Wave', 1], ['roll', 'Roll', 0], ['punch', 'Punch_Right', 0],
-  ['sit', 'Idle_Neutral', 1, 'sit'], ['cower', 'Idle_Neutral', 1, 'cower'], ['crouch', 'Idle_Gun_Pointing', 1, 'crouch'], ['phone', 'Idle_Neutral', 1, 'phone'], ['phonewalk', 'Walk', 1, 'phone'], ['surrender', 'Idle_Neutral', 1, 'surrender'],
+  ['sit', 'Idle_Neutral', 1, 'sit'], ['cower', 'Idle_Neutral', 1, 'cower'], ['crouch', 'Idle_Gun_Pointing', 1, 'crouch'], ['phone', 'Idle_Neutral', 1, 'phone'], ['phonewalk', 'Walk', 1, 'phone', 1.25], ['surrender', 'Idle_Neutral', 1, 'surrender'],
 ];
 
 const loader = new GLTFLoader();
@@ -59,7 +59,7 @@ const load = (f) => new Promise((res, rej) => { const b = fs.readFileSync(path.j
 
 const chunks = []; let off = 0;
 const put = (ta) => { const b = Buffer.from(ta.buffer, ta.byteOffset, ta.byteLength); const o = off; chunks.push(b); off += b.length; const pad = (4 - (off % 4)) % 4; if (pad) { chunks.push(Buffer.alloc(pad)); off += pad; } return o; };
-const json = { fps: FPS, bones: BONES.length, chars: {}, rigs: [], clips: {} };
+const json = { fps: FPS, bones: BONES.length, chars: {}, rigs: [] };
 
 // ---------- rig: campionamento animazioni ----------
 const X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1), Y = new THREE.Vector3(0, 1, 0);
@@ -87,6 +87,22 @@ function legs(B, s, thigh, shin, toe = V(0, -0.15, 1)) {
   aimBone(F, B['PT' + s], toe);
 }
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const wp = (b) => new THREE.Vector3().setFromMatrixPosition(b.matrixWorld);
+function lift(B, root, dy) { // sposta in verticale tutto il corpo, piedi IK compresi
+  for (const b of [root, B.FootL, B.FootR]) { if (b !== root && isUnder(b, root)) continue; const w = wp(b); w.y += dy; b.position.copy(w.applyMatrix4(b.parent.matrixWorld.clone().invert())); b.updateWorldMatrix(true, true); }
+}
+/** Allunga la falcata: amplia l'oscillazione anca-piede e riporta il piede più basso alla quota originale. */
+function stride(B, root, k) {
+  const low = () => Math.min(...['FootL', 'FootR', 'PTL', 'PTR'].filter((n) => B[n]).map((n) => wp(B[n]).y)), y0 = low();
+  for (const s of ['L', 'R']) {
+    const T = B['UpperLeg' + s], L = B['LowerLeg' + s], F = B['Foot' + s], d = wp(F).sub(wp(T)), h = Math.hypot(d.x, d.z), a = Math.atan2(h, -d.y) * (k - 1), ax = V(-d.z / h, 0, d.x / h);
+    const rel = L.matrixWorld.clone().invert().multiply(F.matrixWorld);
+    rotW(T, ax, a);
+    F.parent.matrixWorld.clone().invert().multiply(L.matrixWorld).multiply(rel).decompose(F.position, F.quaternion, F.scale); F.updateWorldMatrix(true, true);
+    rotW(F, ax, -a * 0.6);
+  }
+  lift(B, root, y0 - low());
+}
 function pose(kind, B, t) {
   const br = Math.sin(t * 2.6) * 0.02;
   if (kind === 'sit') {
@@ -107,6 +123,13 @@ function pose(kind, B, t) {
   }
 }
 const isUnder = (b, r) => { for (let p = b.parent; p; p = p.parent) if (p === r) return true; return false; };
+const GAIT = new Set(['walk', 'run', 'runshoot', 'back', 'left', 'right', 'phonewalk']);
+/** Passo del ciclo dal piede in appoggio: v = velocità al suolo (m/s, mediana), a = direzione di marcia rispetto al fronte. */
+function groundSpeed(feet, n) {
+  let x = 0, z = 0; const v = [], low = [0, 1].map((k) => Math.min(...feet.map((f) => f[k].y)));
+  for (let i = 0; i < n; i++) for (const k of [0, 1]) { const a = feet[i][k], b = feet[(i + 1) % n][k]; if (a.y < low[k] + 0.03 && b.y < low[k] + 0.03) { v.push(Math.hypot(b.x - a.x, b.z - a.z) * FPS); x += a.x - b.x; z += a.z - b.z; } }
+  v.sort((a, b) => a - b); return { v: +v[v.length >> 1].toFixed(3), a: +Math.atan2(x, z).toFixed(3) };
+}
 const rigCache = new Map();
 function bakeRig(gltf, key) {
   if (rigCache.has(key)) return rigCache.get(key);
@@ -116,31 +139,32 @@ function bakeRig(gltf, key) {
   const inv = BONES.map((n) => S.boneInverses[S.bones.indexOf(B[strip(n)])]);
   const mixer = new THREE.AnimationMixer(gltf.scene);
   const root = B.Body, rest = S.bones.map((b) => [b, b.position.clone(), b.quaternion.clone(), b.scale.clone()]);
-  const frames = []; const clips = {};
-  for (const [name, src, loop, extra] of CLIPS) {
+  const frames = [], feet = []; const clips = {}; // durate diverse tra rig maschile e femminile: tabella per rig
+  for (const [name, src, loop, extra, k] of CLIPS) {
     const clip = gltf.animations.find((a) => a.name.split('|').pop() === src);
     const n = Math.max(2, Math.round(clip.duration * FPS));
     clips[name] = { s: frames.length, n, loop };
     mixer.stopAllAction(); for (const [b, p, q, s] of rest) { b.position.copy(p); b.quaternion.copy(q); b.scale.copy(s); }
     const act = mixer.clipAction(clip); act.reset(); act.play();
     const locals = []; // pose locali pure: il mixer non riscrive i valori invariati, quindi le pose procedurali partono da qui
-    if (extra) for (let i = 0; i < n; i++) { mixer.setTime((i / n) * clip.duration); locals.push(S.bones.map((b) => [b, b.position.clone(), b.quaternion.clone()])); }
+    if (extra || k) for (let i = 0; i < n; i++) { mixer.setTime((i / n) * clip.duration); locals.push(S.bones.map((b) => [b, b.position.clone(), b.quaternion.clone()])); }
     for (let i = 0; i < n; i++) {
       const t = loop ? (i / n) * clip.duration : (i / (n - 1)) * clip.duration * 0.9999;
-      if (extra) for (const [b, p, q] of locals[i]) { b.position.copy(p); b.quaternion.copy(q); } else mixer.setTime(t);
+      if (extra || k) for (const [b, p, q] of locals[i]) { b.position.copy(p); b.quaternion.copy(q); } else mixer.setTime(t);
       gltf.scene.updateMatrixWorld(true);
+      if (k) stride(B, root, k);
       if (extra) {
         pose(extra, B, (i / n) * Math.PI * 2 / 2.6);
         if (extra !== 'phone' && extra !== 'surrender') { // appoggia il punto più basso a terra
           let low = 1e9; for (const k of ['FootL', 'FootR', 'LowerLegL', 'LowerLegR', 'PTL', 'PTR']) if (B[k]) low = Math.min(low, new THREE.Vector3().setFromMatrixPosition(B[k].matrixWorld).y - (k[0] === 'L' ? 0.05 : k[0] === 'P' ? 0.01 : 0.08));
-          for (const b of [root, ...['L', 'R'].map((q) => B['Foot' + q])]) { if (b !== root && isUnder(b, root)) continue; const w = new THREE.Vector3().setFromMatrixPosition(b.matrixWorld); w.y -= low; b.position.copy(w.applyMatrix4(new THREE.Matrix4().copy(b.parent.matrixWorld).invert())); b.updateWorldMatrix(true, true); }
+          lift(B, root, -low);
           if (extra === 'sit') clips[name].hipY = new THREE.Vector3().setFromMatrixPosition(B.Hips.matrixWorld).y;
         }
       }
       // toglie lo scorrimento orizzontale residuo
       const fr = new Float32Array(BONES.length * 12), M = new THREE.Matrix4();
       BONES.forEach((nm, j) => { M.multiplyMatrices(B[strip(nm)].matrixWorld, inv[j]); const e = M.elements; for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) fr[j * 12 + r * 4 + c] = e[c * 4 + r]; });
-      frames.push(fr);
+      frames.push(fr); feet.push(['FootL', 'FootR'].map((k) => new THREE.Vector3().setFromMatrixPosition(B[k].matrixWorld)));
       // presa della mano destra (per l'arma)
       const h = new THREE.Matrix4().copy(B.WristR.matrixWorld), e = h.elements; const hp = [e[12], e[13], e[14]];
       const f = B.Middle1R ? new THREE.Vector3().setFromMatrixPosition(B.Middle1R.matrixWorld) : V(...hp);
@@ -148,11 +172,12 @@ function bakeRig(gltf, key) {
       (frames.hand ||= []).push([...hp.map((v, k) => (v + f.getComponent(k)) / 2), f.x - el.x, f.y - el.y, f.z - el.z]);
       const hd = new THREE.Vector3().setFromMatrixPosition(B.Head.matrixWorld); (frames.head ||= []).push(hd.y);
     }
+    if (GAIT.has(name)) Object.assign(clips[name], groundSpeed(feet.slice(clips[name].s), n));
   }
   const all = new Float32Array(frames.length * BONES.length * 12); frames.forEach((f, i) => all.set(f, i * BONES.length * 12));
   const half = new Uint16Array(all.length); for (let i = 0; i < all.length; i++) half[i] = THREE.DataUtils.toHalfFloat(all[i]);
   const hand = new Float32Array(frames.hand.flat());
-  const id = json.rigs.length; json.rigs.push({ off: put(half), len: half.length, frames: frames.length, hand: put(hand) }); json.clips = clips;
+  const id = json.rigs.length; json.rigs.push({ off: put(half), len: half.length, frames: frames.length, hand: put(hand), clips });
   rigCache.set(key, id); return id;
 }
 
@@ -236,4 +261,4 @@ function bindOf(S) { // matrice che porta lo spazio mesh nel mondo in posa di bi
 }
 fs.mkdirSync(OUT, { recursive: true });
 fs.writeFileSync(path.join(OUT, 'chars.bin'), Buffer.concat(chunks)); fs.writeFileSync(path.join(OUT, 'chars.json'), JSON.stringify(json));
-console.log('bin', (off / 1e6).toFixed(2), 'MB', 'frames', json.rigs.map((r) => r.frames), JSON.stringify(json.clips.sit));
+console.log('bin', (off / 1e6).toFixed(2), 'MB', 'frames', json.rigs.map((r) => r.frames), JSON.stringify(json.rigs.map((r) => r.clips)));

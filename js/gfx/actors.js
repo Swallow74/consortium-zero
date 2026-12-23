@@ -10,6 +10,7 @@ mat4 skinAt(float f){ mat4 m = bone(aJ.x,f)*aW.x; if (aW.y > .01) m += bone(aJ.y
 const CHAR_VERT = /* glsl */`
   mat4 sk = skinAt(iAnim.x)*(1.-iAnim.z) + skinAt(iAnim.y)*iAnim.z; if (iPrev.y > .01) sk = sk*(1.-iPrev.y) + skinAt(iPrev.x)*iPrev.y;
   vec3 lp = (sk * vec4(position.xyz*uScale, 1.)).xyz * iAnim.w; vec3 ln = mat3(sk) * normal.xyz;
+  if (abs(iPrev.z) > .01) { vec4 lg = step(14.5, aJ)*aW + step(.5, aJ)*step(aJ, vec4(1.5))*aW*.5; float tw = iPrev.z*min(dot(lg, vec4(1.)), 1.), ct = cos(tw), st = sin(tw); mat3 T = mat3(ct,0.,-st, 0.,1.,0., st,0.,ct); lp = T*lp; ln = T*ln; } // gambe orientate lungo il moto, busto sul bersaglio
   float cy = cos(iPos.w), sy = sin(iPos.w); mat3 R = mat3(cy,0.,-sy, 0.,1.,0., sy,0.,cy);
   P = R*lp + iPos.xyz; N = normalize(R*ln);
   vSl = aC.w; int s0 = int(aC.w+.5); vec3 bc = aC.rgb/255.; bc = bc*bc*(bc*.305306+.682171)+bc*.0125229;
@@ -37,7 +38,7 @@ export class Crowd {
     const { j, b } = await loadPack('assets/chars/chars');
     this.j = j; this.rigs = j.rigs.map((r) => {
       const tex = new THREE.DataTexture(new Uint16Array(b, r.off, r.len), j.bones * 3, r.frames, THREE.RGBAFormat, THREE.HalfFloatType); tex.needsUpdate = true;
-      return { tex, hand: new Float32Array(b, r.hand, r.frames * 6) };
+      return { tex, clips: r.clips, hand: new Float32Array(b, r.hand, r.frames * 6) };
     });
     for (const [name, d] of Object.entries(j.chars)) {
       const geo = packGeometry(d, b, true), un = { uBones: { value: this.rigs[d.rig].tex }, uScale: { value: d.scale } };
@@ -68,11 +69,15 @@ export class Crowd {
   }
   begin() { for (const k in this.b) this.b[k].begin(); }
   end() { for (const k in this.b) { this.b[k].end(); this.b[k].xray.visible = this.b[k].n > 0; } }
-  clip(n) { return this.j.clips[n]; }
+  /** Clip del modello dell'unità: uomini e donne hanno durate e passo diversi (v = metri/s al suolo). */
+  clip(u, n) { return this.rigs[this.b[this.look(u).ch].rig].clips[n]; }
   /** v = stato visivo { clip, t, prev, bl }. Ritorna i fotogrammi correnti. */
-  advance(v, name, dt, rate) {
-    const C = this.j.clips[name];
-    if (v.clip !== name) { v.prev = v.f0 ?? C.s; v.bl = v.clip ? 1 : 0; v.clip = name; v.t = C.loop && v.clip ? (v.seed ?? 0) * C.n / this.j.fps : 0; }
+  advance(u, v, name, dt, rate) {
+    const C = this.clip(u, name);
+    if (v.clip !== name) { // tra andature diverse si conserva la fase del passo
+      const P = v.clip && this.clip(u, v.clip); v.prev = v.f0 ?? C.s; v.bl = v.clip ? 1 : 0; v.clip = name;
+      v.t = !C.loop ? 0 : (P?.v && C.v ? (v.f0 + v.k - P.s) / P.n : v.seed ?? 0) * C.n / this.j.fps;
+    }
     v.t += dt * rate; v.bl = Math.max(0, v.bl - dt * 6.5);
     let f = v.t * this.j.fps;
     if (C.loop) { f = ((f % C.n) + C.n) % C.n; v.f0 = C.s + Math.floor(f); v.f1 = C.s + ((Math.floor(f) + 1) % C.n); } else { f = Math.min(f, C.n - 1.001); v.f0 = C.s + Math.floor(f); v.f1 = Math.min(C.s + C.n - 1, v.f0 + 1); }
@@ -80,7 +85,7 @@ export class Crowd {
   }
   draw(u, v, x, y, z, glow, hurt, xray, scale = 1) {
     const L = this.look(u), b = this.b[L.ch];
-    b.push(x, y, z, v.yaw, v.f0, v.f1, v.k, M * scale, v.prev ?? v.f0, v.bl * v.bl * (3 - 2 * v.bl), 0, 0, L.c[0], L.c[1], L.c[2], L.c[3], hexN(glow), hurt, xray ? 1 : 0, 1);
+    b.push(x, y, z, v.yaw, v.f0, v.f1, v.k, M * scale, v.prev ?? v.f0, v.bl * v.bl * (3 - 2 * v.bl), v.tw || 0, 0, L.c[0], L.c[1], L.c[2], L.c[3], hexN(glow), hurt, xray ? 1 : 0, 1);
     return b;
   }
   /** Mano destra in coordinate mondo: [x,y,z, dirx,diry,dirz]. */
